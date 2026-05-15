@@ -1,19 +1,19 @@
-# pars
+# parsly
 
-[![CI](https://github.com/Vociferix/pars/actions/workflows/ci.yml/badge.svg)](https://github.com/Vociferix/pars/actions/workflows/ci.yml)
-[![crates.io](https://img.shields.io/crates/v/pars.svg)](https://crates.io/crates/pars)
-[![docs.rs](https://img.shields.io/docsrs/pars)](https://docs.rs/pars)
-[![codecov](https://codecov.io/gh/Vociferix/pars/graph/badge.svg)](https://codecov.io/gh/Vociferix/pars)
+[![CI](https://github.com/Vociferix/parsly/actions/workflows/ci.yml/badge.svg)](https://github.com/Vociferix/parsly/actions/workflows/ci.yml)
+[![crates.io](https://img.shields.io/crates/v/parsly.svg)](https://crates.io/crates/parsly)
+[![docs.rs](https://img.shields.io/docsrs/parsly)](https://docs.rs/parsly)
+[![codecov](https://codecov.io/gh/Vociferix/parsly/graph/badge.svg)](https://codecov.io/gh/Vociferix/parsly)
 
-`pars` is a parser-combinator library for Rust with first-class Unicode and
+`parsly` is a parser-combinator library for Rust with first-class Unicode and
 regex support, designed to be ergonomic, flexible, and `no_std`-compatible.
 
-## Why pars?
+## Why parsly?
 
 Parser-combinator crates in the Rust ecosystem — notably
 [`nom`](https://crates.io/crates/nom) and
 [`winnow`](https://crates.io/crates/winnow) — are excellent choices for many
-parsing tasks. `pars` takes a different approach in a few key areas:
+parsing tasks. `parsly` takes a different approach in a few key areas:
 
 - **Generalized input** — Parsers are generic over any type implementing the
   `Input` trait, not just bytes or strings. The same combinators work whether
@@ -40,10 +40,10 @@ parsing tasks. `pars` takes a different approach in a few key areas:
 ## Quick Example
 
 ```rust
-use pars::prelude::*;
-use pars::ErrorKind;
-use pars::basic::prefix;
-use pars::unicode::{
+use parsly::prelude::*;
+use parsly::ErrorKind;
+use parsly::basic::prefix;
+use parsly::unicode::{
     strict::{char, verbatim},
     UnicodeInput, PResult,
 };

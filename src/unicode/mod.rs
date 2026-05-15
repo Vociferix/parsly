@@ -53,8 +53,8 @@ pub enum ErrorKind {
 ///
 /// # Example
 /// ```
-/// use pars::unicode::{strict, ErrorKind, PResult};
-/// use pars::prelude::*;
+/// use parsly::unicode::{strict, ErrorKind, PResult};
+/// use parsly::prelude::*;
 ///
 /// let err = strict::char.parse("").unwrap_err().0;
 /// assert_eq!(err.kind(), ErrorKind::NeedMoreInput);
@@ -195,8 +195,8 @@ pub trait UnicodeInput: Input {
 ///
 /// # Example
 /// ```
-/// use pars::unicode::{prop::GeneralCategory, strict::char_with_prop, PResult};
-/// use pars::prelude::*;
+/// use parsly::unicode::{prop::GeneralCategory, strict::char_with_prop, PResult};
+/// use parsly::prelude::*;
 ///
 /// fn letter(input: &str) -> PResult<char, &str> {
 ///     char_with_prop(GeneralCategory::UppercaseLetter | GeneralCategory::LowercaseLetter)

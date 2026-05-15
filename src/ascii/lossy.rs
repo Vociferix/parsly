@@ -39,9 +39,9 @@ use core::marker::PhantomData;
 ///
 /// # Example
 /// ```
-/// use pars::ascii::lossy::regex;
-/// use pars::prelude::*;
-/// use pars::ascii::PResult;
+/// use parsly::ascii::lossy::regex;
+/// use parsly::prelude::*;
+/// use parsly::ascii::PResult;
 ///
 /// fn digits(input: &str) -> PResult<&str, &str> {
 ///     regex!(r"\d+").recognize().ok_into().parse(input)
@@ -50,7 +50,7 @@ use core::marker::PhantomData;
 /// assert_eq!(digits.parse("123abc"), Ok(Success("123", "abc")));
 /// assert!(digits.parse("abc").is_err());
 /// ```
-pub use pars_macros::regex_ascii_lossy as regex;
+pub use parsly_macros::regex_ascii_lossy as regex;
 
 /// Parser that extracts one ASCII character from the input, replacing non-ASCII with [`AsciiChar::SUB`].
 ///
@@ -63,9 +63,9 @@ pub use pars_macros::regex_ascii_lossy as regex;
 ///
 /// # Example
 /// ```
-/// use pars::ascii::{lossy::char, AsciiChar};
-/// use pars::prelude::*;
-/// use pars::ascii::PResult;
+/// use parsly::ascii::{lossy::char, AsciiChar};
+/// use parsly::prelude::*;
+/// use parsly::ascii::PResult;
 ///
 /// assert_eq!(char.parse("hello"), Ok(Success(AsciiChar::h, "ello")));
 ///
@@ -133,9 +133,9 @@ where
 ///
 /// # Example
 /// ```
-/// use pars::ascii::{lossy::verbatim, ascii};
-/// use pars::prelude::*;
-/// use pars::ascii::PResult;
+/// use parsly::ascii::{lossy::verbatim, ascii};
+/// use parsly::prelude::*;
+/// use parsly::ascii::PResult;
 ///
 /// fn hello(input: &str) -> PResult<&str, &str> {
 ///     verbatim(ascii!("hello")).ok_into().parse(input)
@@ -190,9 +190,9 @@ where
 ///
 /// # Example
 /// ```
-/// use pars::ascii::{prop::Digit, lossy::char_with_prop, AsciiChar};
-/// use pars::prelude::*;
-/// use pars::ascii::PResult;
+/// use parsly::ascii::{prop::Digit, lossy::char_with_prop, AsciiChar};
+/// use parsly::prelude::*;
+/// use parsly::ascii::PResult;
 ///
 /// fn decimal_digit(input: &str) -> PResult<AsciiChar, &str> {
 ///     char_with_prop(Digit).parse(input)
@@ -227,9 +227,9 @@ where
 ///
 /// # Example
 /// ```
-/// use pars::ascii::lossy::line;
-/// use pars::prelude::*;
-/// use pars::ascii::PResult;
+/// use parsly::ascii::lossy::line;
+/// use parsly::prelude::*;
+/// use parsly::ascii::PResult;
 ///
 /// fn first_line(input: &str) -> PResult<&str, &str> {
 ///     line.ok_into().parse(input)

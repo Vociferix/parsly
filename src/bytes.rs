@@ -35,8 +35,8 @@ use core::marker::PhantomData;
 ///
 /// # Example
 /// ```
-/// # use pars::prelude::*;
-/// # use pars::bytes::{PResult, regex};
+/// # use parsly::prelude::*;
+/// # use parsly::bytes::{PResult, regex};
 /// fn my_parser(input: &[u8]) -> PResult<&[u8], &[u8]> {
 ///     regex!(r"[\x00-\x0f]+")
 ///         .recognize()
@@ -47,7 +47,7 @@ use core::marker::PhantomData;
 /// assert!(my_parser.parse(b"\x04\x05\x02\x16") == Ok(Success(b"\x04\x05\x02", b"\x16")));
 /// assert!(my_parser.parse(b"\xff\xff\xff\xff").is_err());
 /// ```
-pub use pars_macros::regex_bytes as regex;
+pub use parsly_macros::regex_bytes as regex;
 
 /// A byte stream parsing error.
 ///
@@ -221,8 +221,8 @@ where
 ///
 /// # Example
 /// ```
-/// # use pars::prelude::*;
-/// # use pars::bytes::{PResult, verbatim};
+/// # use parsly::prelude::*;
+/// # use parsly::bytes::{PResult, verbatim};
 /// fn hello(input: &[u8]) -> PResult<&[u8], &[u8]> {
 ///     verbatim("hello").ok_into().parse(input)
 /// }
@@ -246,9 +246,9 @@ where
 ///
 /// # Example
 /// ```
-/// # use pars::prelude::*;
-/// # use pars::ascii::AsciiChar;
-/// # use pars::bytes::{PResult, ascii_char};
+/// # use parsly::prelude::*;
+/// # use parsly::ascii::AsciiChar;
+/// # use parsly::bytes::{PResult, ascii_char};
 /// assert!(ascii_char.parse(b"hello") == Ok(Success(AsciiChar::h, b"ello")));
 ///
 /// assert!(ascii_char.parse(b"\xffhello").is_err());
@@ -267,8 +267,8 @@ pub fn ascii_char<I: ByteInput>(input: I) -> PResult<crate::ascii::AsciiChar, I>
 ///
 /// # Example
 /// ```
-/// # use pars::prelude::*;
-/// # use pars::bytes::{PResult, utf8_char};
+/// # use parsly::prelude::*;
+/// # use parsly::bytes::{PResult, utf8_char};
 /// assert!(utf8_char.parse(b"hello") == Ok(Success('h', b"ello")));
 ///
 /// assert!(utf8_char.parse(b"\xf0\x9f\x98\x8a") == Ok(Success('😊', b"")));
@@ -382,8 +382,8 @@ pub fn utf8_char<I: ByteInput>(input: I) -> PResult<char, I> {
 ///
 /// # Example
 /// ```
-/// # use pars::prelude::*;
-/// # use pars::bytes::u8;
+/// # use parsly::prelude::*;
+/// # use parsly::bytes::u8;
 /// assert!(u8.parse(b"\x01\x02\x03\x04") == Ok(Success(1u8, b"\x02\x03\x04")));
 ///
 /// assert!(u8.parse(b"").is_err());
@@ -398,8 +398,8 @@ pub fn u8<I: ByteInput>(input: I) -> PResult<core::primitive::u8, I> {
 ///
 /// # Example
 /// ```
-/// # use pars::prelude::*;
-/// # use pars::bytes::i8;
+/// # use parsly::prelude::*;
+/// # use parsly::bytes::i8;
 /// assert!(i8.parse(b"\x01\x02\x03\x04") == Ok(Success(1i8, b"\x02\x03\x04")));
 ///
 /// assert!(i8.parse(b"\xff\xff\xff\xff") == Ok(Success(-1i8, b"\xff\xff\xff")));
@@ -437,16 +437,16 @@ pub mod be {
     ///
     /// # Example
     /// ```
-    /// use pars::prelude::*;
-    /// use pars::bytes::{PResult, be::utf16_char};
+    /// use parsly::prelude::*;
+    /// use parsly::bytes::{PResult, be::utf16_char};
     ///
     /// // BMP character works correctly
     /// assert_eq!(utf16_char.parse(b"\x00A".as_slice()), Ok(Success('A', b"".as_slice())));
     /// ```
     ///
     /// ```
-    /// use pars::prelude::*;
-    /// use pars::bytes::{PResult, be::utf16_char};
+    /// use parsly::prelude::*;
+    /// use parsly::bytes::{PResult, be::utf16_char};
     ///
     /// // Surrogate pair (supplementary plane)
     /// assert_eq!(utf16_char.parse(b"\xD8\x00\xDC\x00".as_slice()), Ok(Success('\u{10000}', b"".as_slice())));
@@ -485,8 +485,8 @@ pub mod be {
     ///
     /// # Example
     /// ```
-    /// use pars::prelude::*;
-    /// use pars::bytes::{PResult, be::utf32_char};
+    /// use parsly::prelude::*;
+    /// use parsly::bytes::{PResult, be::utf32_char};
     ///
     /// assert_eq!(utf32_char.parse(b"\x00\x00\x00A".as_slice()), Ok(Success('A', b"".as_slice())));
     /// assert_eq!(utf32_char.parse(b"\x00\x01\xF6\x00".as_slice()), Ok(Success('😀', b"".as_slice())));
@@ -501,8 +501,8 @@ pub mod be {
     ///
     /// # Example
     /// ```
-    /// use pars::prelude::*;
-    /// use pars::bytes::{PResult, be::u16};
+    /// use parsly::prelude::*;
+    /// use parsly::bytes::{PResult, be::u16};
     ///
     /// assert_eq!(u16.parse(b"\x01\x02".as_slice()), Ok(Success(0x0102u16, b"".as_slice())));
     /// ```
@@ -516,8 +516,8 @@ pub mod be {
     ///
     /// # Example
     /// ```
-    /// use pars::prelude::*;
-    /// use pars::bytes::{PResult, be::u24};
+    /// use parsly::prelude::*;
+    /// use parsly::bytes::{PResult, be::u24};
     ///
     /// assert_eq!(u24.parse(b"\x01\x02\x03".as_slice()), Ok(Success(0x010203u32, b"".as_slice())));
     /// ```
@@ -531,8 +531,8 @@ pub mod be {
     ///
     /// # Example
     /// ```
-    /// use pars::prelude::*;
-    /// use pars::bytes::{PResult, be::u32};
+    /// use parsly::prelude::*;
+    /// use parsly::bytes::{PResult, be::u32};
     ///
     /// assert_eq!(u32.parse(b"\x01\x02\x03\x04".as_slice()), Ok(Success(0x01020304u32, b"".as_slice())));
     /// ```
@@ -546,8 +546,8 @@ pub mod be {
     ///
     /// # Example
     /// ```
-    /// use pars::prelude::*;
-    /// use pars::bytes::{PResult, be::u40};
+    /// use parsly::prelude::*;
+    /// use parsly::bytes::{PResult, be::u40};
     ///
     /// assert_eq!(u40.parse(b"\x01\x02\x03\x04\x05".as_slice()), Ok(Success(0x0102030405u64, b"".as_slice())));
     /// ```
@@ -581,8 +581,8 @@ pub mod be {
     ///
     /// # Example
     /// ```
-    /// use pars::prelude::*;
-    /// use pars::bytes::{PResult, be::u64};
+    /// use parsly::prelude::*;
+    /// use parsly::bytes::{PResult, be::u64};
     ///
     /// assert_eq!(u64.parse(b"\x00\x00\x00\x00\x00\x00\x00\x01".as_slice()), Ok(Success(1u64, b"".as_slice())));
     /// ```
@@ -693,8 +693,8 @@ pub mod be {
     ///
     /// # Example
     /// ```
-    /// use pars::prelude::*;
-    /// use pars::bytes::{PResult, be::u128};
+    /// use parsly::prelude::*;
+    /// use parsly::bytes::{PResult, be::u128};
     ///
     /// assert_eq!(u128.parse(b"\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x01".as_slice()), Ok(Success(1u128, b"".as_slice())));
     /// ```
@@ -708,8 +708,8 @@ pub mod be {
     ///
     /// # Example
     /// ```
-    /// use pars::prelude::*;
-    /// use pars::bytes::{PResult, be::i16};
+    /// use parsly::prelude::*;
+    /// use parsly::bytes::{PResult, be::i16};
     ///
     /// assert_eq!(i16.parse(b"\xff\xfe".as_slice()), Ok(Success(-2i16, b"".as_slice())));
     /// ```
@@ -725,8 +725,8 @@ pub mod be {
     ///
     /// # Example
     /// ```
-    /// use pars::prelude::*;
-    /// use pars::bytes::{PResult, be::i24};
+    /// use parsly::prelude::*;
+    /// use parsly::bytes::{PResult, be::i24};
     ///
     /// assert_eq!(i24.parse(b"\xff\xff\xff".as_slice()), Ok(Success(-1i32, b"".as_slice())));
     /// assert_eq!(i24.parse(b"\x00\x01\x00".as_slice()), Ok(Success(256i32, b"".as_slice())));
@@ -744,8 +744,8 @@ pub mod be {
     ///
     /// # Example
     /// ```
-    /// use pars::prelude::*;
-    /// use pars::bytes::{PResult, be::i32};
+    /// use parsly::prelude::*;
+    /// use parsly::bytes::{PResult, be::i32};
     ///
     /// assert_eq!(i32.parse(b"\xff\xff\xff\xff".as_slice()), Ok(Success(-1i32, b"".as_slice())));
     /// ```
@@ -795,8 +795,8 @@ pub mod be {
     ///
     /// # Example
     /// ```
-    /// use pars::prelude::*;
-    /// use pars::bytes::{PResult, be::i64};
+    /// use parsly::prelude::*;
+    /// use parsly::bytes::{PResult, be::i64};
     ///
     /// assert_eq!(i64.parse(b"\xff\xff\xff\xff\xff\xff\xff\xff".as_slice()), Ok(Success(-1i64, b"".as_slice())));
     /// ```
@@ -928,8 +928,8 @@ pub mod be {
     ///
     /// # Example
     /// ```
-    /// use pars::prelude::*;
-    /// use pars::bytes::{PResult, be::i128};
+    /// use parsly::prelude::*;
+    /// use parsly::bytes::{PResult, be::i128};
     ///
     /// assert_eq!(i128.parse(b"\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff".as_slice()), Ok(Success(-1i128, b"".as_slice())));
     /// ```
@@ -943,8 +943,8 @@ pub mod be {
     ///
     /// # Example
     /// ```
-    /// use pars::prelude::*;
-    /// use pars::bytes::{PResult, be::f32};
+    /// use parsly::prelude::*;
+    /// use parsly::bytes::{PResult, be::f32};
     ///
     /// assert_eq!(f32.parse(b"\x3f\x80\x00\x00".as_slice()), Ok(Success(1.0f32, b"".as_slice())));
     /// ```
@@ -958,8 +958,8 @@ pub mod be {
     ///
     /// # Example
     /// ```
-    /// use pars::prelude::*;
-    /// use pars::bytes::{PResult, be::f64};
+    /// use parsly::prelude::*;
+    /// use parsly::bytes::{PResult, be::f64};
     ///
     /// assert_eq!(f64.parse(b"\x3f\xf0\x00\x00\x00\x00\x00\x00".as_slice()), Ok(Success(1.0f64, b"".as_slice())));
     /// ```
@@ -997,16 +997,16 @@ pub mod le {
     ///
     /// # Example
     /// ```
-    /// use pars::prelude::*;
-    /// use pars::bytes::{PResult, le::utf16_char};
+    /// use parsly::prelude::*;
+    /// use parsly::bytes::{PResult, le::utf16_char};
     ///
     /// // BMP character works correctly
     /// assert_eq!(utf16_char.parse(b"A\x00".as_slice()), Ok(Success('A', b"".as_slice())));
     /// ```
     ///
     /// ```
-    /// use pars::prelude::*;
-    /// use pars::bytes::{PResult, le::utf16_char};
+    /// use parsly::prelude::*;
+    /// use parsly::bytes::{PResult, le::utf16_char};
     ///
     /// // Surrogate pair (supplementary plane)
     /// assert_eq!(utf16_char.parse(b"\x00\xD8\x00\xDC".as_slice()), Ok(Success('\u{10000}', b"".as_slice())));
@@ -1045,8 +1045,8 @@ pub mod le {
     ///
     /// # Example
     /// ```
-    /// use pars::prelude::*;
-    /// use pars::bytes::{PResult, le::utf32_char};
+    /// use parsly::prelude::*;
+    /// use parsly::bytes::{PResult, le::utf32_char};
     ///
     /// assert_eq!(utf32_char.parse(b"A\x00\x00\x00".as_slice()), Ok(Success('A', b"".as_slice())));
     /// assert_eq!(utf32_char.parse(b"\x00\xF6\x01\x00".as_slice()), Ok(Success('😀', b"".as_slice())));
@@ -1061,8 +1061,8 @@ pub mod le {
     ///
     /// # Example
     /// ```
-    /// use pars::prelude::*;
-    /// use pars::bytes::{PResult, le::u16};
+    /// use parsly::prelude::*;
+    /// use parsly::bytes::{PResult, le::u16};
     ///
     /// assert_eq!(u16.parse(b"\x02\x01".as_slice()), Ok(Success(0x0102u16, b"".as_slice())));
     /// ```
@@ -1076,8 +1076,8 @@ pub mod le {
     ///
     /// # Example
     /// ```
-    /// use pars::prelude::*;
-    /// use pars::bytes::{PResult, le::u24};
+    /// use parsly::prelude::*;
+    /// use parsly::bytes::{PResult, le::u24};
     ///
     /// assert_eq!(u24.parse(b"\x03\x02\x01".as_slice()), Ok(Success(0x010203u32, b"".as_slice())));
     /// ```
@@ -1091,8 +1091,8 @@ pub mod le {
     ///
     /// # Example
     /// ```
-    /// use pars::prelude::*;
-    /// use pars::bytes::{PResult, le::u32};
+    /// use parsly::prelude::*;
+    /// use parsly::bytes::{PResult, le::u32};
     ///
     /// assert_eq!(u32.parse(b"\x04\x03\x02\x01".as_slice()), Ok(Success(0x01020304u32, b"".as_slice())));
     /// ```
@@ -1106,8 +1106,8 @@ pub mod le {
     ///
     /// # Example
     /// ```
-    /// use pars::prelude::*;
-    /// use pars::bytes::{PResult, le::u40};
+    /// use parsly::prelude::*;
+    /// use parsly::bytes::{PResult, le::u40};
     ///
     /// assert_eq!(u40.parse(b"\x05\x04\x03\x02\x01".as_slice()), Ok(Success(0x0102030405u64, b"".as_slice())));
     /// ```
@@ -1141,8 +1141,8 @@ pub mod le {
     ///
     /// # Example
     /// ```
-    /// use pars::prelude::*;
-    /// use pars::bytes::{PResult, le::u64};
+    /// use parsly::prelude::*;
+    /// use parsly::bytes::{PResult, le::u64};
     ///
     /// assert_eq!(u64.parse(b"\x01\x00\x00\x00\x00\x00\x00\x00".as_slice()), Ok(Success(1u64, b"".as_slice())));
     /// ```
@@ -1253,8 +1253,8 @@ pub mod le {
     ///
     /// # Example
     /// ```
-    /// use pars::prelude::*;
-    /// use pars::bytes::{PResult, le::u128};
+    /// use parsly::prelude::*;
+    /// use parsly::bytes::{PResult, le::u128};
     ///
     /// assert_eq!(u128.parse(b"\x01\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00".as_slice()), Ok(Success(1u128, b"".as_slice())));
     /// ```
@@ -1268,8 +1268,8 @@ pub mod le {
     ///
     /// # Example
     /// ```
-    /// use pars::prelude::*;
-    /// use pars::bytes::{PResult, le::i16};
+    /// use parsly::prelude::*;
+    /// use parsly::bytes::{PResult, le::i16};
     ///
     /// assert_eq!(i16.parse(b"\xfe\xff".as_slice()), Ok(Success(-2i16, b"".as_slice())));
     /// ```
@@ -1285,8 +1285,8 @@ pub mod le {
     ///
     /// # Example
     /// ```
-    /// use pars::prelude::*;
-    /// use pars::bytes::{PResult, le::i24};
+    /// use parsly::prelude::*;
+    /// use parsly::bytes::{PResult, le::i24};
     ///
     /// assert_eq!(i24.parse(b"\xff\xff\xff".as_slice()), Ok(Success(-1i32, b"".as_slice())));
     /// assert_eq!(i24.parse(b"\x00\x01\x00".as_slice()), Ok(Success(256i32, b"".as_slice())));
@@ -1304,8 +1304,8 @@ pub mod le {
     ///
     /// # Example
     /// ```
-    /// use pars::prelude::*;
-    /// use pars::bytes::{PResult, le::i32};
+    /// use parsly::prelude::*;
+    /// use parsly::bytes::{PResult, le::i32};
     ///
     /// assert_eq!(i32.parse(b"\xff\xff\xff\xff".as_slice()), Ok(Success(-1i32, b"".as_slice())));
     /// ```
@@ -1355,8 +1355,8 @@ pub mod le {
     ///
     /// # Example
     /// ```
-    /// use pars::prelude::*;
-    /// use pars::bytes::{PResult, le::i64};
+    /// use parsly::prelude::*;
+    /// use parsly::bytes::{PResult, le::i64};
     ///
     /// assert_eq!(i64.parse(b"\xff\xff\xff\xff\xff\xff\xff\xff".as_slice()), Ok(Success(-1i64, b"".as_slice())));
     /// ```
@@ -1488,8 +1488,8 @@ pub mod le {
     ///
     /// # Example
     /// ```
-    /// use pars::prelude::*;
-    /// use pars::bytes::{PResult, le::i128};
+    /// use parsly::prelude::*;
+    /// use parsly::bytes::{PResult, le::i128};
     ///
     /// assert_eq!(i128.parse(b"\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff".as_slice()), Ok(Success(-1i128, b"".as_slice())));
     /// ```
@@ -1503,8 +1503,8 @@ pub mod le {
     ///
     /// # Example
     /// ```
-    /// use pars::prelude::*;
-    /// use pars::bytes::{PResult, le::f32};
+    /// use parsly::prelude::*;
+    /// use parsly::bytes::{PResult, le::f32};
     ///
     /// assert_eq!(f32.parse(b"\x00\x00\x80\x3f".as_slice()), Ok(Success(1.0f32, b"".as_slice())));
     /// ```
@@ -1518,8 +1518,8 @@ pub mod le {
     ///
     /// # Example
     /// ```
-    /// use pars::prelude::*;
-    /// use pars::bytes::{PResult, le::f64};
+    /// use parsly::prelude::*;
+    /// use parsly::bytes::{PResult, le::f64};
     ///
     /// assert_eq!(f64.parse(b"\x00\x00\x00\x00\x00\x00\xf0\x3f".as_slice()), Ok(Success(1.0f64, b"".as_slice())));
     /// ```

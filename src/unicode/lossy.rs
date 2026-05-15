@@ -42,9 +42,9 @@ use ::core::marker::PhantomData;
 ///
 /// # Example
 /// ```
-/// use pars::unicode::lossy::regex;
-/// use pars::prelude::*;
-/// use pars::unicode::PResult;
+/// use parsly::unicode::lossy::regex;
+/// use parsly::prelude::*;
+/// use parsly::unicode::PResult;
 ///
 /// fn word(input: &str) -> PResult<&str, &str> {
 ///     regex!(r"\p{Alphabetic}+").recognize().ok_into().parse(input)
@@ -54,7 +54,7 @@ use ::core::marker::PhantomData;
 /// assert_eq!(word.parse("café"), Ok(Success("café", "")));
 /// assert!(word.parse("123").is_err());
 /// ```
-pub use pars_macros::regex_unicode_lossy as regex;
+pub use parsly_macros::regex_unicode_lossy as regex;
 
 /// Parser that extracts one Unicode character from the input, replacing invalid encodings with `U+FFFD`.
 ///
@@ -68,9 +68,9 @@ pub use pars_macros::regex_unicode_lossy as regex;
 ///
 /// # Example
 /// ```
-/// use pars::unicode::lossy::char;
-/// use pars::prelude::*;
-/// use pars::unicode::PResult;
+/// use parsly::unicode::lossy::char;
+/// use parsly::prelude::*;
+/// use parsly::unicode::PResult;
 ///
 /// assert_eq!(char.parse("hello"), Ok(Success('h', "ello")));
 ///
@@ -122,8 +122,8 @@ where
 ///
 /// # Example
 /// ```
-/// use pars::unicode::{prop::Alphabetic, lossy::char_with_prop, PResult};
-/// use pars::prelude::*;
+/// use parsly::unicode::{prop::Alphabetic, lossy::char_with_prop, PResult};
+/// use parsly::prelude::*;
 ///
 /// fn letter(input: &str) -> PResult<char, &str> {
 ///     char_with_prop(Alphabetic).parse(input)
@@ -194,9 +194,9 @@ where
 ///
 /// # Example
 /// ```
-/// use pars::unicode::lossy::verbatim;
-/// use pars::prelude::*;
-/// use pars::unicode::PResult;
+/// use parsly::unicode::lossy::verbatim;
+/// use parsly::prelude::*;
+/// use parsly::unicode::PResult;
 ///
 /// fn hello(input: &str) -> PResult<&str, &str> {
 ///     verbatim("hello").ok_into().parse(input)
@@ -226,9 +226,9 @@ where
 ///
 /// # Example
 /// ```
-/// use pars::unicode::lossy::line;
-/// use pars::prelude::*;
-/// use pars::unicode::PResult;
+/// use parsly::unicode::lossy::line;
+/// use parsly::prelude::*;
+/// use parsly::unicode::PResult;
 ///
 /// fn first_line(input: &str) -> PResult<&str, &str> {
 ///     line.ok_into().parse(input)
@@ -424,9 +424,9 @@ fn precore<I: UnicodeInput>(input: I) -> PResult<(), I> {
 ///
 /// # Example
 /// ```
-/// use pars::unicode::lossy::grapheme_cluster;
-/// use pars::prelude::*;
-/// use pars::unicode::PResult;
+/// use parsly::unicode::lossy::grapheme_cluster;
+/// use parsly::prelude::*;
+/// use parsly::unicode::PResult;
 ///
 /// fn first_cluster(input: &str) -> PResult<&str, &str> {
 ///     grapheme_cluster.ok_into().parse(input)

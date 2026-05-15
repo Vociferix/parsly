@@ -51,7 +51,7 @@ impl Translator {
                     Some(*state)
                 }
             })
-            .expect("internal error in pars_macros during regex compilation")
+            .expect("internal error in parsly_macros during regex compilation")
     }
 
     fn try_add(&mut self, id: StateID, state: usize) -> bool {
@@ -214,7 +214,7 @@ pub fn compile_bytes(regex: &str) -> proc_macro2::TokenStream {
             quote! {
                 #[allow(unreachable_patterns)]
                 State::#name => {
-                    return ::core::result::Result::Err(::pars::Failure(::pars::Error::invalid_input(prev_input), orig_input));
+                    return ::core::result::Result::Err(::parsly::Failure(::parsly::Error::invalid_input(prev_input), orig_input));
                 }
             }
         } else if state.is_dead {
@@ -223,11 +223,11 @@ pub fn compile_bytes(regex: &str) -> proc_macro2::TokenStream {
                 State::#name => {
                     #match_impl
                     if let ::core::option::Option::Some(match_end) = match_end {
-                        return ::core::result::Result::Ok(::pars::Success((), match_end));
-                    } else if ::pars::Input::is_empty(&input) {
-                        return ::core::result::Result::Err(::pars::Failure(::pars::Error::need_more_input(prev_input), orig_input));
+                        return ::core::result::Result::Ok(::parsly::Success((), match_end));
+                    } else if ::parsly::Input::is_empty(&input) {
+                        return ::core::result::Result::Err(::parsly::Failure(::parsly::Error::need_more_input(prev_input), orig_input));
                     } else {
-                        return ::core::result::Result::Err(::pars::Failure(::pars::Error::invalid_input(prev_input), orig_input));
+                        return ::core::result::Result::Err(::parsly::Failure(::parsly::Error::invalid_input(prev_input), orig_input));
                     }
                 }
             }
@@ -237,11 +237,11 @@ pub fn compile_bytes(regex: &str) -> proc_macro2::TokenStream {
                 State::#name => {
                     #match_impl
                     prev_input = ::core::clone::Clone::clone(&input);
-                    if ::pars::Input::is_empty(&input) {
+                    if ::parsly::Input::is_empty(&input) {
                         state = State::#eof_next;
                     } else {
-                        match ::pars::bytes::ByteInput::parse_byte(input) {
-                            ::core::result::Result::Ok(::pars::Success(b, rem)) => {
+                        match ::parsly::bytes::ByteInput::parse_byte(input) {
+                            ::core::result::Result::Ok(::parsly::Success(b, rem)) => {
                                 input = rem;
                                 match b {
                                     #(#transitions,)*
@@ -261,7 +261,7 @@ pub fn compile_bytes(regex: &str) -> proc_macro2::TokenStream {
 
     quote! {
         |input| {
-            fn __pars_regex_impl<I: ::pars::bytes::ByteInput>(mut input: I) -> ::pars::bytes::PResult<(), I> {
+            fn __parsly_regex_impl<I: ::parsly::bytes::ByteInput>(mut input: I) -> ::parsly::bytes::PResult<(), I> {
                 enum State { #(#state_names),* }
                 let mut state = State::State0;
                 let mut match_end: ::core::option::Option<I> = ::core::option::Option::None;
@@ -274,7 +274,7 @@ pub fn compile_bytes(regex: &str) -> proc_macro2::TokenStream {
                 }
             }
 
-            __pars_regex_impl(input)
+            __parsly_regex_impl(input)
         }
     }
 }
@@ -329,7 +329,7 @@ pub fn compile_ascii_strict(regex: &str) -> proc_macro2::TokenStream {
             quote! {
                 #[allow(unreachable_patterns)]
                 State::#name => {
-                    return ::core::result::Result::Err(::pars::Failure(::pars::Error::invalid_input(prev_input), orig_input));
+                    return ::core::result::Result::Err(::parsly::Failure(::parsly::Error::invalid_input(prev_input), orig_input));
                 }
             }
         } else if state.is_dead {
@@ -338,11 +338,11 @@ pub fn compile_ascii_strict(regex: &str) -> proc_macro2::TokenStream {
                 State::#name => {
                     #match_impl
                     if let ::core::option::Option::Some(match_end) = match_end {
-                        return ::core::result::Result::Ok(::pars::Success((), match_end));
-                    } else if ::pars::Input::is_empty(&input) {
-                        return ::core::result::Result::Err(::pars::Failure(::pars::Error::need_more_input(prev_input), orig_input));
+                        return ::core::result::Result::Ok(::parsly::Success((), match_end));
+                    } else if ::parsly::Input::is_empty(&input) {
+                        return ::core::result::Result::Err(::parsly::Failure(::parsly::Error::need_more_input(prev_input), orig_input));
                     } else {
-                        return ::core::result::Result::Err(::pars::Failure(::pars::Error::invalid_input(prev_input), orig_input));
+                        return ::core::result::Result::Err(::parsly::Failure(::parsly::Error::invalid_input(prev_input), orig_input));
                     }
                 }
             }
@@ -352,11 +352,11 @@ pub fn compile_ascii_strict(regex: &str) -> proc_macro2::TokenStream {
                 State::#name => {
                     #match_impl
                     prev_input = ::core::clone::Clone::clone(&input);
-                    if ::pars::Input::is_empty(&input) {
+                    if ::parsly::Input::is_empty(&input) {
                         state = State::#eof_next;
                     } else {
-                        match ::pars::ascii::AsciiInput::parse_char(input) {
-                            ::core::result::Result::Ok(::pars::Success(b, rem)) => {
+                        match ::parsly::ascii::AsciiInput::parse_char(input) {
+                            ::core::result::Result::Ok(::parsly::Success(b, rem)) => {
                                 input = rem;
                                 match b.as_byte() {
                                     #(#transitions,)*
@@ -378,7 +378,7 @@ pub fn compile_ascii_strict(regex: &str) -> proc_macro2::TokenStream {
 
     quote! {
         |input| {
-            fn __pars_regex_impl<I: ::pars::ascii::AsciiInput>(mut input: I) -> ::pars::ascii::PResult<(), I> {
+            fn __parsly_regex_impl<I: ::parsly::ascii::AsciiInput>(mut input: I) -> ::parsly::ascii::PResult<(), I> {
                 enum State { #(#state_names),* }
                 let mut state = State::State0;
                 let mut match_end: ::core::option::Option<I> = ::core::option::Option::None;
@@ -391,7 +391,7 @@ pub fn compile_ascii_strict(regex: &str) -> proc_macro2::TokenStream {
                 }
             }
 
-            __pars_regex_impl(input)
+            __parsly_regex_impl(input)
         }
     }
 }
@@ -446,7 +446,7 @@ pub fn compile_ascii_lossy(regex: &str) -> proc_macro2::TokenStream {
             quote! {
                 #[allow(unreachable_patterns)]
                 State::#name => {
-                    return ::core::result::Result::Err(::pars::Failure(::pars::Error::invalid_input(prev_input), orig_input));
+                    return ::core::result::Result::Err(::parsly::Failure(::parsly::Error::invalid_input(prev_input), orig_input));
                 }
             }
         } else if state.is_dead {
@@ -455,11 +455,11 @@ pub fn compile_ascii_lossy(regex: &str) -> proc_macro2::TokenStream {
                 State::#name => {
                     #match_impl
                     if let ::core::option::Option::Some(match_end) = match_end {
-                        return ::core::result::Result::Ok(::pars::Success((), match_end));
-                    } else if ::pars::Input::is_empty(&input) {
-                        return ::core::result::Result::Err(::pars::Failure(::pars::Error::need_more_input(prev_input), orig_input));
+                        return ::core::result::Result::Ok(::parsly::Success((), match_end));
+                    } else if ::parsly::Input::is_empty(&input) {
+                        return ::core::result::Result::Err(::parsly::Failure(::parsly::Error::need_more_input(prev_input), orig_input));
                     } else {
-                        return ::core::result::Result::Err(::pars::Failure(::pars::Error::invalid_input(prev_input), orig_input));
+                        return ::core::result::Result::Err(::parsly::Failure(::parsly::Error::invalid_input(prev_input), orig_input));
                     }
                 }
             }
@@ -469,11 +469,11 @@ pub fn compile_ascii_lossy(regex: &str) -> proc_macro2::TokenStream {
                 State::#name => {
                     #match_impl
                     prev_input = ::core::clone::Clone::clone(&input);
-                    if ::pars::Input::is_empty(&input) {
+                    if ::parsly::Input::is_empty(&input) {
                         state = State::#eof_next;
                     } else {
-                        match ::pars::ascii::AsciiInput::parse_char_lossy(input) {
-                            ::core::result::Result::Ok(::pars::Success(b, rem)) => {
+                        match ::parsly::ascii::AsciiInput::parse_char_lossy(input) {
+                            ::core::result::Result::Ok(::parsly::Success(b, rem)) => {
                                 input = rem;
                                 match b.as_byte() {
                                     #(#transitions,)*
@@ -495,7 +495,7 @@ pub fn compile_ascii_lossy(regex: &str) -> proc_macro2::TokenStream {
 
     quote! {
         |input| {
-            fn __pars_regex_impl<I: ::pars::ascii::AsciiInput>(mut input: I) -> ::pars::ascii::PResult<(), I> {
+            fn __parsly_regex_impl<I: ::parsly::ascii::AsciiInput>(mut input: I) -> ::parsly::ascii::PResult<(), I> {
                 enum State { #(#state_names),* }
                 let mut state = State::State0;
                 let mut match_end: ::core::option::Option<I> = ::core::option::Option::None;
@@ -508,7 +508,7 @@ pub fn compile_ascii_lossy(regex: &str) -> proc_macro2::TokenStream {
                 }
             }
 
-            __pars_regex_impl(input)
+            __parsly_regex_impl(input)
         }
     }
 }
@@ -563,7 +563,7 @@ pub fn compile_unicode_strict(regex: &str) -> proc_macro2::TokenStream {
             quote! {
                 #[allow(unreachable_patterns)]
                 State::#name => {
-                    return ::core::result::Result::Err(::pars::Failure(::pars::Error::invalid_input(prev_input), orig_input));
+                    return ::core::result::Result::Err(::parsly::Failure(::parsly::Error::invalid_input(prev_input), orig_input));
                 }
             }
         } else if state.is_dead {
@@ -572,11 +572,11 @@ pub fn compile_unicode_strict(regex: &str) -> proc_macro2::TokenStream {
                 State::#name => {
                     #match_impl
                     if let ::core::option::Option::Some(match_end) = match_end {
-                        return ::core::result::Result::Ok(::pars::Success((), match_end));
-                    } else if ::pars::Input::is_empty(&input) {
-                        return ::core::result::Result::Err(::pars::Failure(::pars::Error::need_more_input(prev_input), orig_input));
+                        return ::core::result::Result::Ok(::parsly::Success((), match_end));
+                    } else if ::parsly::Input::is_empty(&input) {
+                        return ::core::result::Result::Err(::parsly::Failure(::parsly::Error::need_more_input(prev_input), orig_input));
                     } else {
-                        return ::core::result::Result::Err(::pars::Failure(::pars::Error::invalid_input(prev_input), orig_input));
+                        return ::core::result::Result::Err(::parsly::Failure(::parsly::Error::invalid_input(prev_input), orig_input));
                     }
                 }
             }
@@ -585,15 +585,15 @@ pub fn compile_unicode_strict(regex: &str) -> proc_macro2::TokenStream {
                 #[allow(unreachable_patterns)]
                 State::#name => {
                     #match_impl
-                    if ::pars::Input::is_empty(&input) && pos == 4 {
+                    if ::parsly::Input::is_empty(&input) && pos == 4 {
                         prev_input = ::core::clone::Clone::clone(&input);
                         state = State::#eof_next;
                     } else {
                         if pos == 4 {
                             prev_input = ::core::clone::Clone::clone(&input);
                             let mut tmp = [0u8; 4];
-                            match ::pars::unicode::UnicodeInput::parse_utf8(input, &mut tmp[..]) {
-                                ::core::result::Result::Ok(::pars::Success(ch, rem)) => {
+                            match ::parsly::unicode::UnicodeInput::parse_utf8(input, &mut tmp[..]) {
+                                ::core::result::Result::Ok(::parsly::Success(ch, rem)) => {
                                     input = rem;
                                     pos = 4 - ch.len();
                                     buf[pos..].copy_from_slice(ch.as_bytes());
@@ -617,7 +617,7 @@ pub fn compile_unicode_strict(regex: &str) -> proc_macro2::TokenStream {
 
     quote! {
         |input| {
-            fn __pars_regex_impl<I: ::pars::unicode::UnicodeInput>(mut input: I) -> ::pars::unicode::PResult<(), I> {
+            fn __parsly_regex_impl<I: ::parsly::unicode::UnicodeInput>(mut input: I) -> ::parsly::unicode::PResult<(), I> {
                 enum State { #(#state_names),* }
                 let mut state = State::State0;
                 let mut match_end: ::core::option::Option<I> = ::core::option::Option::None;
@@ -632,7 +632,7 @@ pub fn compile_unicode_strict(regex: &str) -> proc_macro2::TokenStream {
                 }
             }
 
-            __pars_regex_impl(input)
+            __parsly_regex_impl(input)
         }
     }
 }
@@ -687,7 +687,7 @@ pub fn compile_unicode_lossy(regex: &str) -> proc_macro2::TokenStream {
             quote! {
                 #[allow(unreachable_patterns)]
                 State::#name => {
-                    return ::core::result::Result::Err(::pars::Failure(::pars::Error::invalid_input(prev_input), orig_input));
+                    return ::core::result::Result::Err(::parsly::Failure(::parsly::Error::invalid_input(prev_input), orig_input));
                 }
             }
         } else if state.is_dead {
@@ -696,11 +696,11 @@ pub fn compile_unicode_lossy(regex: &str) -> proc_macro2::TokenStream {
                 State::#name => {
                     #match_impl
                     if let ::core::option::Option::Some(match_end) = match_end {
-                        return ::core::result::Result::Ok(::pars::Success((), match_end));
-                    } else if ::pars::Input::is_empty(&input) {
-                        return ::core::result::Result::Err(::pars::Failure(::pars::Error::need_more_input(prev_input), orig_input));
+                        return ::core::result::Result::Ok(::parsly::Success((), match_end));
+                    } else if ::parsly::Input::is_empty(&input) {
+                        return ::core::result::Result::Err(::parsly::Failure(::parsly::Error::need_more_input(prev_input), orig_input));
                     } else {
-                        return ::core::result::Result::Err(::pars::Failure(::pars::Error::invalid_input(prev_input), orig_input));
+                        return ::core::result::Result::Err(::parsly::Failure(::parsly::Error::invalid_input(prev_input), orig_input));
                     }
                 }
             }
@@ -709,15 +709,15 @@ pub fn compile_unicode_lossy(regex: &str) -> proc_macro2::TokenStream {
                 #[allow(unreachable_patterns)]
                 State::#name => {
                     #match_impl
-                    if ::pars::Input::is_empty(&input) && pos == 4 {
+                    if ::parsly::Input::is_empty(&input) && pos == 4 {
                         prev_input = ::core::clone::Clone::clone(&input);
                         state = State::#eof_next;
                     } else {
                         if pos == 4 {
                             prev_input = ::core::clone::Clone::clone(&input);
                             let mut tmp = [0u8; 4];
-                            match ::pars::unicode::UnicodeInput::parse_utf8_lossy(input, &mut tmp[..]) {
-                                ::core::result::Result::Ok(::pars::Success(ch, rem)) => {
+                            match ::parsly::unicode::UnicodeInput::parse_utf8_lossy(input, &mut tmp[..]) {
+                                ::core::result::Result::Ok(::parsly::Success(ch, rem)) => {
                                     input = rem;
                                     pos = 4 - ch.len();
                                     buf[pos..].copy_from_slice(ch.as_bytes());
@@ -741,7 +741,7 @@ pub fn compile_unicode_lossy(regex: &str) -> proc_macro2::TokenStream {
 
     quote! {
         |input| {
-            fn __pars_regex_impl<I: ::pars::unicode::UnicodeInput>(mut input: I) -> ::pars::unicode::PResult<(), I> {
+            fn __parsly_regex_impl<I: ::parsly::unicode::UnicodeInput>(mut input: I) -> ::parsly::unicode::PResult<(), I> {
                 enum State { #(#state_names),* }
                 let mut state = State::State0;
                 let mut match_end: ::core::option::Option<I> = ::core::option::Option::None;
@@ -756,7 +756,7 @@ pub fn compile_unicode_lossy(regex: &str) -> proc_macro2::TokenStream {
                 }
             }
 
-            __pars_regex_impl(input)
+            __parsly_regex_impl(input)
         }
     }
 }

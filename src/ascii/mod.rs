@@ -37,14 +37,14 @@ pub use ascii::AsciiString;
 ///
 /// # Example
 /// ```
-/// # use pars::ascii::{ascii, AsciiChar, AsciiStr};
+/// # use parsly::ascii::{ascii, AsciiChar, AsciiStr};
 /// assert_eq!(ascii!(0x41), AsciiChar::A);
 /// assert_eq!(ascii!('A'), AsciiChar::A);
 /// assert_eq!(ascii!(b'A'), AsciiChar::A);
 /// assert_eq!(ascii!("ABC").as_slice(), &[AsciiChar::A, AsciiChar::B, AsciiChar::C]);
 /// assert_eq!(ascii!(b"ABC").as_slice(), &[AsciiChar::A, AsciiChar::B, AsciiChar::C]);
 /// ```
-pub use pars_macros::ascii;
+pub use parsly_macros::ascii;
 
 pub mod lossy;
 pub mod prop;
@@ -81,8 +81,8 @@ pub enum ErrorKind {
 ///
 /// # Example
 /// ```
-/// use pars::ascii::{strict, ErrorKind, PResult};
-/// use pars::prelude::*;
+/// use parsly::ascii::{strict, ErrorKind, PResult};
+/// use parsly::prelude::*;
 ///
 /// let err = strict::char.parse("é").unwrap_err().0;
 /// assert_eq!(err.kind(), ErrorKind::NonAsciiChar);
@@ -140,10 +140,10 @@ pub trait AsciiInput: Input {
 ///
 /// # Example
 /// ```
-/// use pars::ascii::{prop::Digit, strict::char_with_prop, PResult};
-/// use pars::prelude::*;
+/// use parsly::ascii::{prop::Digit, strict::char_with_prop, PResult};
+/// use parsly::prelude::*;
 ///
-/// fn decimal_digit(input: &str) -> PResult<pars::ascii::AsciiChar, &str> {
+/// fn decimal_digit(input: &str) -> PResult<parsly::ascii::AsciiChar, &str> {
 ///     char_with_prop(Digit).parse(input)
 /// }
 ///
