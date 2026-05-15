@@ -10,12 +10,12 @@
 //!
 //! # Example
 //! ```
-//! use pars::ascii::{prop::{Alphabetic, Digit}, strict::char_with_prop};
-//! use pars::prelude::*;
-//! use pars::ascii::PResult;
+//! use parsly::ascii::{prop::{Alphabetic, Digit}, strict::char_with_prop};
+//! use parsly::prelude::*;
+//! use parsly::ascii::PResult;
 //!
 //! // Match a letter or digit
-//! fn alphanumeric(input: &str) -> PResult<pars::ascii::AsciiChar, &str> {
+//! fn alphanumeric(input: &str) -> PResult<parsly::ascii::AsciiChar, &str> {
 //!     char_with_prop(Alphabetic | Digit).parse(input)
 //! }
 //!
@@ -33,11 +33,11 @@ use ascii::AsciiChar;
 ///
 /// # Example
 /// ```
-/// use pars::ascii::{prop::{Alphabetic, Not}, strict::char_with_prop};
-/// use pars::prelude::*;
-/// use pars::ascii::PResult;
+/// use parsly::ascii::{prop::{Alphabetic, Not}, strict::char_with_prop};
+/// use parsly::prelude::*;
+/// use parsly::ascii::PResult;
 ///
-/// fn non_alpha(input: &str) -> PResult<pars::ascii::AsciiChar, &str> {
+/// fn non_alpha(input: &str) -> PResult<parsly::ascii::AsciiChar, &str> {
 ///     char_with_prop(!Alphabetic).parse(input)
 /// }
 ///
@@ -83,11 +83,11 @@ impl<L: Property, R: Property> core::ops::BitOr<R> for Not<L> {
 ///
 /// # Example
 /// ```
-/// use pars::ascii::{prop::{Lowercase, HexDigit}, strict::char_with_prop};
-/// use pars::prelude::*;
-/// use pars::ascii::PResult;
+/// use parsly::ascii::{prop::{Lowercase, HexDigit}, strict::char_with_prop};
+/// use parsly::prelude::*;
+/// use parsly::ascii::PResult;
 ///
-/// fn lower_hex(input: &str) -> PResult<pars::ascii::AsciiChar, &str> {
+/// fn lower_hex(input: &str) -> PResult<parsly::ascii::AsciiChar, &str> {
 ///     char_with_prop(Lowercase & HexDigit).parse(input)
 /// }
 ///
@@ -134,11 +134,11 @@ impl<LL: Property, LR: Property, R: Property> core::ops::BitOr<R> for And<LL, LR
 ///
 /// # Example
 /// ```
-/// use pars::ascii::{prop::{Digit, Alphabetic}, strict::char_with_prop};
-/// use pars::prelude::*;
-/// use pars::ascii::PResult;
+/// use parsly::ascii::{prop::{Digit, Alphabetic}, strict::char_with_prop};
+/// use parsly::prelude::*;
+/// use parsly::ascii::PResult;
 ///
-/// fn alpha_or_digit(input: &str) -> PResult<pars::ascii::AsciiChar, &str> {
+/// fn alpha_or_digit(input: &str) -> PResult<parsly::ascii::AsciiChar, &str> {
 ///     char_with_prop(Alphabetic | Digit).parse(input)
 /// }
 ///

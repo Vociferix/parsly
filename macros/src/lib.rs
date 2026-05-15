@@ -59,19 +59,19 @@ pub fn seq(args: TokenStream) -> TokenStream {
     let args: Vec<_> = args.into_iter().collect();
     if args.is_empty() {
         return quote! {
-            { ::pars::basic::constant(|| ()) }
+            { ::parsly::basic::constant(|| ()) }
         }
         .into();
     }
     let pairs = seq_pairs(&args[..]);
     let tuple = seq_tuple(0, args.len());
     let vars = (0..args.len()).map(|idx| {
-        let var = Ident::new(&format!("__pars_seq_elem_{idx}"), Span::call_site());
+        let var = Ident::new(&format!("__parsly_seq_elem_{idx}"), Span::call_site());
         quote! { #var }
     });
     quote! {
         {
-            ::pars::basic::map({ #pairs }, |#tuple| (#(#vars,)*))
+            ::parsly::basic::map({ #pairs }, |#tuple| (#(#vars,)*))
         }
     }
     .into()
@@ -87,14 +87,14 @@ fn seq_pairs(args: &[Expr]) -> proc_macro2::TokenStream {
         let arg1 = &args[0];
         let arg2 = &args[1];
         quote! {
-            { ::pars::basic::pair(#arg1, #arg2) }
+            { ::parsly::basic::pair(#arg1, #arg2) }
         }
     } else {
         let mid = args.len() / 2;
         let first = seq_pairs(&args[..mid]);
         let second = seq_pairs(&args[mid..]);
         quote! {
-            { ::pars::basic::pair(#first, #second) }
+            { ::parsly::basic::pair(#first, #second) }
         }
     }
 }
@@ -102,11 +102,14 @@ fn seq_pairs(args: &[Expr]) -> proc_macro2::TokenStream {
 fn seq_tuple(start: usize, end: usize) -> proc_macro2::TokenStream {
     let len = end - start;
     if len == 1 {
-        let var = Ident::new(&format!("__pars_seq_elem_{start}"), Span::call_site());
+        let var = Ident::new(&format!("__parsly_seq_elem_{start}"), Span::call_site());
         quote! { #var }
     } else if len == 2 {
-        let var1 = Ident::new(&format!("__pars_seq_elem_{start}"), Span::call_site());
-        let var2 = Ident::new(&format!("__pars_seq_elem_{}", start + 1), Span::call_site());
+        let var1 = Ident::new(&format!("__parsly_seq_elem_{start}"), Span::call_site());
+        let var2 = Ident::new(
+            &format!("__parsly_seq_elem_{}", start + 1),
+            Span::call_site(),
+        );
         quote! { (#var1, #var2,) }
     } else {
         let mid = start + (len / 2);
@@ -122,7 +125,7 @@ pub fn alt(args: TokenStream) -> TokenStream {
     let args: Vec<_> = args.into_iter().collect();
     if args.is_empty() {
         return quote! {
-            { ::pars::basic::constant(|| ()) }
+            { ::parsly::basic::constant(|| ()) }
         }
         .into();
     }
@@ -139,14 +142,14 @@ fn alt_impl(args: &[Expr]) -> proc_macro2::TokenStream {
         let arg1 = &args[0];
         let arg2 = &args[1];
         quote! {
-            { ::pars::basic::either(#arg1, #arg2) }
+            { ::parsly::basic::either(#arg1, #arg2) }
         }
     } else {
         let mid = args.len() / 2;
         let first = alt_impl(&args[..mid]);
         let second = alt_impl(&args[mid..]);
         quote! {
-            { ::pars::basic::either(#first, #second) }
+            { ::parsly::basic::either(#first, #second) }
         }
     }
 }
@@ -156,27 +159,32 @@ pub fn permutation(args: TokenStream) -> TokenStream {
     let Args(args) = parse_macro_input!(args as Args);
     if args.is_empty() {
         return quote! {
-            { ::pars::basic::constant(|| ()) }
+            { ::parsly::basic::constant(|| ()) }
         }
         .into();
     }
 
     let ty_params_vec: Vec<Ident> = (0..args.len())
-        .map(|idx| Ident::new(&format!("__ParsPermutationP{idx}"), Span::call_site()))
+        .map(|idx| Ident::new(&format!("__ParslyPermutationP{idx}"), Span::call_site()))
         .collect();
     let ty_params = &ty_params_vec[..];
     let ty_params_0 = &ty_params_vec[0];
     let ty_params_n = &ty_params_vec[1..];
 
     let vars_vec: Vec<Ident> = (0..args.len())
-        .map(|idx| Ident::new(&format!("__pars_permutation_var_{idx}"), Span::call_site()))
+        .map(|idx| {
+            Ident::new(
+                &format!("__parsly_permutation_var_{idx}"),
+                Span::call_site(),
+            )
+        })
         .collect();
     let vars = &vars_vec[..];
 
     let state_vec: Vec<Ident> = (0..args.len())
         .map(|idx| {
             Ident::new(
-                &format!("__pars_permutation_state_{idx}"),
+                &format!("__parsly_permutation_state_{idx}"),
                 Span::call_site(),
             )
         })
@@ -190,7 +198,7 @@ pub fn permutation(args: TokenStream) -> TokenStream {
         .map(|((var, ty), st)| {
             quote! {
                 let mut #st: bool = false;
-                let mut #var: ::core::mem::MaybeUninit<<#ty as ::pars::Parse<__ParsPermutationInput>>::Parsed> = const { ::core::mem::MaybeUninit::uninit() };
+                let mut #var: ::core::mem::MaybeUninit<<#ty as ::parsly::Parse<__ParslyPermutationInput>>::Parsed> = const { ::core::mem::MaybeUninit::uninit() };
             }
         })
         .collect();
@@ -200,17 +208,17 @@ pub fn permutation(args: TokenStream) -> TokenStream {
         let idx = Index { index: idx as u32, span: Span::call_site(), };
         quote! {
             if !#st {
-                match self.#idx.parse(__pars_permutation_rem) {
-                    ::core::result::Result::Ok(::pars::Success(__pars_permutation_val, __pars_permutation_new_rem)) => {
-                        __pars_permutation_rem = __pars_permutation_new_rem;
-                        #var.write(__pars_permutation_val);
+                match self.#idx.parse(__parsly_permutation_rem) {
+                    ::core::result::Result::Ok(::parsly::Success(__parsly_permutation_val, __parsly_permutation_new_rem)) => {
+                        __parsly_permutation_rem = __parsly_permutation_new_rem;
+                        #var.write(__parsly_permutation_val);
                         #st = true;
-                        __pars_permutation_parsed += 1;
+                        __parsly_permutation_parsed += 1;
                         continue;
                     },
-                    ::core::result::Result::Err(::pars::Failure(__pars_permutation_new_err, __pars_permutation_new_rem)) => {
-                        __pars_permutation_err = Some(__pars_permutation_new_err);
-                        __pars_permutation_rem = __pars_permutation_new_rem;
+                    ::core::result::Result::Err(::parsly::Failure(__parsly_permutation_new_err, __parsly_permutation_new_rem)) => {
+                        __parsly_permutation_err = Some(__parsly_permutation_new_err);
+                        __parsly_permutation_rem = __parsly_permutation_new_rem;
                     },
                 }
             }
@@ -237,47 +245,47 @@ pub fn permutation(args: TokenStream) -> TokenStream {
 
     quote! {
         {
-            struct __ParsPermutationParser<#(#ty_params,)* __ParsPermutationInput>(#(#ty_params,)* ::core::marker::PhantomData<fn() -> __ParsPermutationInput>)
+            struct __ParslyPermutationParser<#(#ty_params,)* __ParslyPermutationInput>(#(#ty_params,)* ::core::marker::PhantomData<fn() -> __ParslyPermutationInput>)
             where
-                #ty_params_0: ::pars::Parse<__ParsPermutationInput>,
-                #(#ty_params_n: ::pars::Parse<__ParsPermutationInput, Error = <#ty_params_0 as ::pars::Parse<__ParsPermutationInput>>::Error>,)*
-                __ParsPermutationInput: ::pars::Input;
+                #ty_params_0: ::parsly::Parse<__ParslyPermutationInput>,
+                #(#ty_params_n: ::parsly::Parse<__ParslyPermutationInput, Error = <#ty_params_0 as ::parsly::Parse<__ParslyPermutationInput>>::Error>,)*
+                __ParslyPermutationInput: ::parsly::Input;
 
-            impl<#(#ty_params,)* __ParsPermutationInput> ::pars::Parse<__ParsPermutationInput> for __ParsPermutationParser<#(#ty_params,)* __ParsPermutationInput>
+            impl<#(#ty_params,)* __ParslyPermutationInput> ::parsly::Parse<__ParslyPermutationInput> for __ParslyPermutationParser<#(#ty_params,)* __ParslyPermutationInput>
             where
-                #ty_params_0: ::pars::Parse<__ParsPermutationInput>,
-                #(#ty_params_n: ::pars::Parse<__ParsPermutationInput, Error = <#ty_params_0 as ::pars::Parse<__ParsPermutationInput>>::Error>,)*
-                __ParsPermutationInput: ::pars::Input,
+                #ty_params_0: ::parsly::Parse<__ParslyPermutationInput>,
+                #(#ty_params_n: ::parsly::Parse<__ParslyPermutationInput, Error = <#ty_params_0 as ::parsly::Parse<__ParslyPermutationInput>>::Error>,)*
+                __ParslyPermutationInput: ::parsly::Input,
             {
-                type Parsed = (#(<#ty_params as ::pars::Parse<__ParsPermutationInput>>::Parsed,)*);
-                type Error = <#ty_params_0 as ::pars::Parse<__ParsPermutationInput>>::Error;
+                type Parsed = (#(<#ty_params as ::parsly::Parse<__ParslyPermutationInput>>::Parsed,)*);
+                type Error = <#ty_params_0 as ::parsly::Parse<__ParslyPermutationInput>>::Error;
 
-                fn parse<__ParsPermutationIntoInput>(&self, __pars_permutation_input: __ParsPermutationIntoInput) -> ::pars::PResult<Self::Parsed, __ParsPermutationInput, Self::Error>
+                fn parse<__ParslyPermutationIntoInput>(&self, __parsly_permutation_input: __ParslyPermutationIntoInput) -> ::parsly::PResult<Self::Parsed, __ParslyPermutationInput, Self::Error>
                 where
-                    __ParsPermutationIntoInput: ::pars::IntoInput<Input = __ParsPermutationInput>,
+                    __ParslyPermutationIntoInput: ::parsly::IntoInput<Input = __ParslyPermutationInput>,
                 {
-                    let __pars_permutation_input = ::pars::IntoInput::into_input(__pars_permutation_input);
-                    let mut __pars_permutation_parsed = 0usize;
-                    let mut __pars_permutation_rem = __pars_permutation_input.clone();
-                    let mut __pars_permutation_err = None;
+                    let __parsly_permutation_input = ::parsly::IntoInput::into_input(__parsly_permutation_input);
+                    let mut __parsly_permutation_parsed = 0usize;
+                    let mut __parsly_permutation_rem = __parsly_permutation_input.clone();
+                    let mut __parsly_permutation_err = None;
                     #(#vars_init)*
 
-                    while __pars_permutation_parsed != #count {
+                    while __parsly_permutation_parsed != #count {
                         #(#parse_impls)*
                         #(#drops)*
-                        return ::core::result::Result::Err(::pars::Failure(match __pars_permutation_err {
-                            Some(__pars_permutation_err) => __pars_permutation_err,
+                        return ::core::result::Result::Err(::parsly::Failure(match __parsly_permutation_err {
+                            Some(__parsly_permutation_err) => __parsly_permutation_err,
                             None => ::core::unreachable!(),
-                        }, __pars_permutation_input));
+                        }, __parsly_permutation_input));
                     }
 
-                    ::core::result::Result::Ok(::pars::Success(unsafe {
+                    ::core::result::Result::Ok(::parsly::Success(unsafe {
                         (#(#vars.assume_init(),)*)
-                    }, __pars_permutation_rem))
+                    }, __parsly_permutation_rem))
                 }
             }
 
-            __ParsPermutationParser(#(#arg_exprs,)* ::core::marker::PhantomData)
+            __ParslyPermutationParser(#(#arg_exprs,)* ::core::marker::PhantomData)
         }
     }.into()
 }
@@ -310,20 +318,20 @@ pub fn flat_match(args: TokenStream) -> TokenStream {
 
         quote! {
             #(#attrs)*
-            ::core::result::Result::Ok(::pars::Success(#pat, __pars_remaining_input))
+            ::core::result::Result::Ok(::parsly::Success(#pat, __parsly_remaining_input))
             #guard
             #fat_arrow_token
-            ::pars::Parse::parse(&(#body), __pars_remaining_input)
+            ::parsly::Parse::parse(&(#body), __parsly_remaining_input)
             #comma
         }
     });
 
     quote! {{
-        #move_token |__pars_input| {
+        #move_token |__parsly_input| {
             #(#attrs)*
-            #match_token ::pars::Parse::parse(&(#expr), __pars_input) {
+            #match_token ::parsly::Parse::parse(&(#expr), __parsly_input) {
                 #(#arms)*
-                ::core::result::Result::Err(__pars_failure) => ::core::result::Result::Err(__pars_failure),
+                ::core::result::Result::Err(__parsly_failure) => ::core::result::Result::Err(__parsly_failure),
             }
         }
     }}.into()
@@ -345,7 +353,7 @@ pub fn ascii(args: TokenStream) -> TokenStream {
         Ok(Literal::Integer(lit)) => {
             if let Some(value) = lit.value::<u8>().and_then(|val| if val < 0x80 { Some(val) } else { None }) {
                 quote! {
-                    unsafe { const { ::core::mem::transmute::<::core::primitive::u8, ::pars::ascii::AsciiChar>(#value) } }
+                    unsafe { const { ::core::mem::transmute::<::core::primitive::u8, ::parsly::ascii::AsciiChar>(#value) } }
                 }
             } else {
                 quote! {
@@ -358,7 +366,7 @@ pub fn ascii(args: TokenStream) -> TokenStream {
             if ch < 0x80 {
                 let ch = ch as u8;
                 quote! {
-                    unsafe { const { ::core::mem::transmute::<::core::primitive::u8, ::pars::ascii::AsciiChar>(#ch) } }
+                    unsafe { const { ::core::mem::transmute::<::core::primitive::u8, ::parsly::ascii::AsciiChar>(#ch) } }
                 }
             } else {
                 quote! {
@@ -378,7 +386,7 @@ pub fn ascii(args: TokenStream) -> TokenStream {
             if is_ascii {
                 quote! {
                     unsafe { const {
-                        ::core::mem::transmute::<&'static str, &'static ::pars::ascii::AsciiStr>(#s)
+                        ::core::mem::transmute::<&'static str, &'static ::parsly::ascii::AsciiStr>(#s)
                     }}
                 }
             } else {
@@ -391,7 +399,7 @@ pub fn ascii(args: TokenStream) -> TokenStream {
             let ch = lit.value();
             if ch < 0x80 {
                 quote! {
-                    unsafe { const { ::core::mem::transmute::<::core::primitive::u8, ::pars::ascii::AsciiChar>(#ch) } }
+                    unsafe { const { ::core::mem::transmute::<::core::primitive::u8, ::parsly::ascii::AsciiChar>(#ch) } }
                 }
             } else {
                 quote! {
@@ -411,7 +419,7 @@ pub fn ascii(args: TokenStream) -> TokenStream {
             if is_ascii {
                 quote! {
                     unsafe { const {
-                        ::core::mem::transmute::<&'static [::core::primitive::u8], &'static ::pars::ascii::AsciiStr>(&[#(#s),*])
+                        ::core::mem::transmute::<&'static [::core::primitive::u8], &'static ::parsly::ascii::AsciiStr>(&[#(#s),*])
                     }}
                 }
             } else {

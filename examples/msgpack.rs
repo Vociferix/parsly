@@ -6,9 +6,9 @@
 //! type parser based on the type code, which prevents the need
 //! to use [`alt!`] or other backtracking alternation.
 
-use pars::basic::{constant, error, flat_match};
-use pars::bytes::{self, ByteInput as BInput, Error, ErrorKind, PResult};
-use pars::prelude::*;
+use parsly::basic::{constant, error, flat_match};
+use parsly::bytes::{self, ByteInput as BInput, Error, ErrorKind, PResult};
+use parsly::prelude::*;
 use std::cmp::Ordering;
 use std::collections::BTreeMap;
 
@@ -339,7 +339,7 @@ fn main() -> std::io::Result<()> {
     use std::io::Read;
     let mut input = Vec::new();
     std::io::stdin().lock().read_to_end(&mut input)?;
-    let Ok(pars::Success(obj, _)) = msgpack.parse(&input) else {
+    let Ok(parsly::Success(obj, _)) = msgpack.parse(&input) else {
         return Err(std::io::ErrorKind::InvalidData.into());
     };
     println!("{obj}");

@@ -17,9 +17,9 @@
 //!
 //! # Example
 //! ```
-//! use pars::unicode::{prop::{Alphabetic, Lowercase, Emoji}, strict::char_with_prop};
-//! use pars::prelude::*;
-//! use pars::unicode::PResult;
+//! use parsly::unicode::{prop::{Alphabetic, Lowercase, Emoji}, strict::char_with_prop};
+//! use parsly::prelude::*;
+//! use parsly::unicode::PResult;
 //!
 //! fn lowercase_letter_or_emoji(input: &str) -> PResult<char, &str> {
 //!     char_with_prop((Alphabetic & Lowercase) | Emoji).parse(input)
@@ -47,8 +47,8 @@ use icu_properties::props::{self as icup, BinaryProperty, EnumeratedProperty};
 ///
 /// # Example
 /// ```
-/// use pars::unicode::{prop::{Alphabetic, Lowercase, Cased, all}, strict::char_with_prop, PResult};
-/// use pars::prelude::*;
+/// use parsly::unicode::{prop::{Alphabetic, Lowercase, Cased, all}, strict::char_with_prop, PResult};
+/// use parsly::prelude::*;
 ///
 /// fn lowercase_letter(input: &str) -> PResult<char, &str> {
 ///     char_with_prop(all!(Alphabetic, Cased, Lowercase)).parse(input)
@@ -72,8 +72,8 @@ pub use crate::unicode_prop_all as all;
 ///
 /// # Example
 /// ```
-/// use pars::unicode::{prop::{Alphabetic, Diacritic, WhiteSpace, any}, strict::char_with_prop, PResult};
-/// use pars::prelude::*;
+/// use parsly::unicode::{prop::{Alphabetic, Diacritic, WhiteSpace, any}, strict::char_with_prop, PResult};
+/// use parsly::prelude::*;
 ///
 /// fn alpha_or_diacritic_or_space(input: &str) -> PResult<char, &str> {
 ///     char_with_prop(any!(Alphabetic, Diacritic, WhiteSpace)).parse(input)
@@ -144,8 +144,8 @@ pub struct Or<L: Property, R: Property>(L, R);
 ///
 /// # Example
 /// ```
-/// use pars::unicode::{prop::{Alphabetic, not}, strict::char_with_prop, PResult};
-/// use pars::prelude::*;
+/// use parsly::unicode::{prop::{Alphabetic, not}, strict::char_with_prop, PResult};
+/// use parsly::prelude::*;
 ///
 /// fn non_alpha(input: &str) -> PResult<char, &str> {
 ///     char_with_prop(not(Alphabetic)).parse(input)
@@ -168,8 +168,8 @@ pub const fn not<P: Property>(property: P) -> Not<P> {
 ///
 /// # Example
 /// ```
-/// use pars::unicode::{prop::{Alphabetic, Lowercase, and}, strict::char_with_prop, PResult};
-/// use pars::prelude::*;
+/// use parsly::unicode::{prop::{Alphabetic, Lowercase, and}, strict::char_with_prop, PResult};
+/// use parsly::prelude::*;
 ///
 /// fn lowercase_letter(input: &str) -> PResult<char, &str> {
 ///     char_with_prop(and(Alphabetic, Lowercase)).parse(input)
@@ -193,8 +193,8 @@ pub const fn and<L: Property, R: Property>(lhs: L, rhs: R) -> And<L, R> {
 ///
 /// # Example
 /// ```
-/// use pars::unicode::{prop::{Uppercase, Lowercase, or}, strict::char_with_prop, PResult};
-/// use pars::prelude::*;
+/// use parsly::unicode::{prop::{Uppercase, Lowercase, or}, strict::char_with_prop, PResult};
+/// use parsly::prelude::*;
 ///
 /// fn letter(input: &str) -> PResult<char, &str> {
 ///     char_with_prop(or(Uppercase, Lowercase)).parse(input)

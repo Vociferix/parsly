@@ -2,7 +2,7 @@
 ///
 /// [`Input`] is very similar to [`Iterator`]. The key difference is that a type
 /// implementing [`Input`] must support multiple and partial passes in any
-/// combination. `pars` implements recursive descent parsing, which means that
+/// combination. `parsly` implements recursive descent parsing, which means that
 /// there is no limit to the number of symbols the parser may consume before
 /// determining that it needs to backtrack (although individual parsers may have
 /// a finite bound).

@@ -8,7 +8,7 @@
 //!
 //! This module provides the majority of the combinators that will be used to
 //! implement most parsers. Everything implemented in this module supports any
-//! combination of input and error types. When using `pars`, it is best to become
+//! combination of input and error types. When using `parsly`, it is best to become
 //! familiar with the contents of this module, as the majority of parsing problems
 //! should have a solution implemented here.
 //!
@@ -40,8 +40,8 @@ use core::marker::PhantomData;
 ///
 /// When backtracking is unacceptable, [`flat_map`] or [`try_flat_map`] may be a
 /// viable alternative. See the examples
-/// [`msgpack.rs`](https://github.com/Vociferix/pars/blob/master/src/msgpack.rs) and
-/// [`msgpack_alt.rs`](https://github.com/Vociferix/pars/blob/master/src/msgpack_alt.rs)
+/// [`msgpack.rs`](https://github.com/Vociferix/parsly/blob/master/src/msgpack.rs) and
+/// [`msgpack_alt.rs`](https://github.com/Vociferix/parsly/blob/master/src/msgpack_alt.rs)
 /// for a comparison of using [`alt`] versus [`try_flat_map`].
 ///
 /// Also see [`either`], which [`alt`] is essentially a variadic version of, and in fact,
@@ -50,9 +50,9 @@ use core::marker::PhantomData;
 /// # Example
 ///
 /// ```
-/// use pars::basic::alt;
-/// use pars::prelude::*;
-/// use pars::unicode::{UnicodeInput as UInput, PResult, strict::verbatim};
+/// use parsly::basic::alt;
+/// use parsly::prelude::*;
+/// use parsly::unicode::{UnicodeInput as UInput, PResult, strict::verbatim};
 ///
 /// fn my_parser<I: UInput>(input: I) -> PResult<(), I> {
 ///     // match "a", "b", or "c"
@@ -66,7 +66,7 @@ use core::marker::PhantomData;
 ///
 /// assert!(my_parser.parse("be kind") == Ok(Success((), "e kind")));
 /// ```
-pub use pars_macros::alt;
+pub use parsly_macros::alt;
 
 /// Creates a parser that matches a permutation of a sequence of parsers.
 ///
@@ -86,9 +86,9 @@ pub use pars_macros::alt;
 ///
 /// # Example
 /// ```
-/// # use pars::prelude::*;
-/// # use pars::unicode::{self, PResult};
-/// # use pars::basic::permutation;
+/// # use parsly::prelude::*;
+/// # use parsly::unicode::{self, PResult};
+/// # use parsly::basic::permutation;
 /// fn my_parser(input: &str) -> PResult<(&str, &str, &str), &str> {
 ///     permutation!(
 ///         unicode::strict::verbatim("foo").ok_into(),
@@ -104,7 +104,7 @@ pub use pars_macros::alt;
 /// assert_eq!(my_parser.parse("bazfoobarquux"), Ok(Success(("foo", "bar", "baz"), "quux")));
 /// assert_eq!(my_parser.parse("bazbarfooquux"), Ok(Success(("foo", "bar", "baz"), "quux")));
 /// ```
-pub use pars_macros::permutation;
+pub use parsly_macros::permutation;
 
 /// Creates a parser that matches a sequence of parsers.
 ///
@@ -120,7 +120,7 @@ pub use pars_macros::permutation;
 /// # Example
 ///
 /// ```
-/// use pars::{
+/// use parsly::{
 ///     basic::seq,
 ///     bytes::{ByteInput as BInput, PResult, self},
 ///     Parse, Success,
@@ -139,7 +139,7 @@ pub use pars_macros::permutation;
 ///     my_parser.parse(b"\x01\x02\x03\x04") == Ok(Success((0x01, 0x0203, 0x04), b""))
 /// );
 /// ```
-pub use pars_macros::seq;
+pub use parsly_macros::seq;
 
 /// Creates a parser that selects a sub-parser based on the result of another parser.
 ///
@@ -166,9 +166,9 @@ pub use pars_macros::seq;
 ///
 /// # Example
 /// ```
-/// # use pars::prelude::*;
-/// # use pars::bytes::{self, PResult, Error};
-/// # use pars::basic::{flat_match, error, constant};
+/// # use parsly::prelude::*;
+/// # use parsly::bytes::{self, PResult, Error};
+/// # use parsly::basic::{flat_match, error, constant};
 /// fn my_parser(input: &[u8]) -> PResult<u64, &[u8]> {
 ///     flat_match! {
 ///         match bytes::u8 {
@@ -187,7 +187,7 @@ pub use pars_macros::seq;
 /// assert_eq!(my_parser.parse(b"\x02\x02\x01").unwrap().0, 0x0102);
 /// assert!(my_parser.parse(b"\xff").is_err());
 /// ```
-pub use pars_macros::flat_match;
+pub use parsly_macros::flat_match;
 
 #[derive(Debug, Clone)]
 struct ErrorParser<F, T, I, E>(F, PhantomData<fn() -> (T, I, E)>)
@@ -221,7 +221,7 @@ where
 ///
 /// # Example
 /// ```
-/// # use pars::{
+/// # use parsly::{
 /// #     ascii::{
 /// #         prop::{Alphabetic, Punctuation},
 /// #         strict::char_with_prop, PResult, AsciiChar,
@@ -289,7 +289,7 @@ where
 ///
 /// # Example
 /// ```
-/// # use pars::{
+/// # use parsly::{
 /// #     ascii::{
 /// #         prop::{Alphabetic, Punctuation},
 /// #         strict::char_with_prop, PResult, AsciiChar,
@@ -359,9 +359,9 @@ where
 ///
 /// # Example
 /// ```
-/// # use pars::prelude::*;
-/// # use pars::bytes::{self, PResult};
-/// # use pars::basic::map;
+/// # use parsly::prelude::*;
+/// # use parsly::bytes::{self, PResult};
+/// # use parsly::basic::map;
 /// fn inv_byte(input: &[u8]) -> PResult<u8, &[u8]> {
 ///     map(bytes::u8, |byte| !byte).parse(input)
 /// }
@@ -424,10 +424,10 @@ where
 ///
 /// # Example
 /// ```
-/// # use pars::prelude::*;
-/// # use pars::bytes::{self, PResult};
-/// # use pars::basic::try_map;
-/// # use pars::ErrorKind;
+/// # use parsly::prelude::*;
+/// # use parsly::bytes::{self, PResult};
+/// # use parsly::basic::try_map;
+/// # use parsly::ErrorKind;
 /// fn inv_byte(input: &[u8]) -> PResult<u8, &[u8]> {
 ///     try_map(bytes::u8, |byte| {
 ///         if byte < 0x80 {
@@ -498,9 +498,9 @@ where
 ///
 /// # Example
 /// ```
-/// # use pars::prelude::*;
-/// # use pars::{bytes, unicode, PResult};
-/// # use pars::basic::map_err;
+/// # use parsly::prelude::*;
+/// # use parsly::{bytes, unicode, PResult};
+/// # use parsly::basic::map_err;
 /// fn my_parser(input: &[u8]) -> PResult<u8, &[u8], unicode::Error<&[u8]>> {
 ///     map_err(bytes::u8, |err: bytes::Error<&[u8]>| {
 ///         match err.kind() {
@@ -579,9 +579,9 @@ where
 ///
 /// # Example
 /// ```
-/// # use pars::prelude::*;
-/// # use pars::basic::map_res;
-/// # use pars::bytes::{self, PResult, Error, ErrorKind};
+/// # use parsly::prelude::*;
+/// # use parsly::basic::map_res;
+/// # use parsly::bytes::{self, PResult, Error, ErrorKind};
 /// fn my_parser(input: &[u8]) -> PResult<u8, &[u8]> {
 ///     map_res(bytes::u8, |res| match res {
 ///         Ok(byte) if byte >= 0x80 => {
@@ -647,9 +647,9 @@ impl<I: Input, E: Error<I>> Parse<I> for TakeParser<I, E> {
 ///
 /// # Example
 /// ```
-/// # use pars::prelude::*;
-/// # use pars::unicode::{PResult};
-/// # use pars::basic::take;
+/// # use parsly::prelude::*;
+/// # use parsly::unicode::{PResult};
+/// # use parsly::basic::take;
 /// fn my_parser(input: &str) -> PResult<&str, &str> {
 ///     take(5).ok_into().parse(input)
 /// }
@@ -705,10 +705,10 @@ where
 ///
 /// # Example
 /// ```
-/// # use pars::prelude::*;
-/// # use pars::basic::with;
-/// # use pars::unicode::PResult;
-/// use pars::unicode::strict::verbatim;
+/// # use parsly::prelude::*;
+/// # use parsly::basic::with;
+/// # use parsly::unicode::PResult;
+/// use parsly::unicode::strict::verbatim;
 ///
 /// #[derive(Debug, PartialEq)]
 /// enum Token {
@@ -778,10 +778,10 @@ where
 ///
 /// # Example
 /// ```
-/// # use pars::prelude::*;
-/// # use pars::basic::with_default;
-/// # use pars::unicode::PResult;
-/// use pars::unicode::strict::verbatim;
+/// # use parsly::prelude::*;
+/// # use parsly::basic::with_default;
+/// # use parsly::unicode::PResult;
+/// use parsly::unicode::strict::verbatim;
 ///
 /// #[derive(Debug, PartialEq, Default)]
 /// struct Token;
@@ -836,10 +836,10 @@ where
 ///
 /// # Example
 /// ```
-/// # use pars::prelude::*;
-/// # use pars::basic::with_value;
-/// # use pars::unicode::PResult;
-/// use pars::unicode::strict::verbatim;
+/// # use parsly::prelude::*;
+/// # use parsly::basic::with_value;
+/// # use parsly::unicode::PResult;
+/// use parsly::unicode::strict::verbatim;
 ///
 /// #[derive(Debug, PartialEq, Clone)]
 /// struct Token;
@@ -894,10 +894,10 @@ where
 ///
 /// # Example
 /// ```
-/// # use pars::prelude::*;
-/// # use pars::basic::ignore;
-/// # use pars::unicode::PResult;
-/// use pars::unicode::strict::verbatim;
+/// # use parsly::prelude::*;
+/// # use parsly::basic::ignore;
+/// # use parsly::unicode::PResult;
+/// use parsly::unicode::strict::verbatim;
 ///
 /// fn whitespace(input: &str) -> PResult<(), &str> {
 ///     ignore(verbatim(" ")).parse(input)
@@ -961,9 +961,9 @@ where
 ///
 /// # Example
 /// ```
-/// # use pars::prelude::*;
-/// # use pars::basic::{flat_map, take};
-/// # use pars::bytes::{self, PResult};
+/// # use parsly::prelude::*;
+/// # use parsly::basic::{flat_map, take};
+/// # use parsly::bytes::{self, PResult};
 /// // First byte is the length of the string, then that many
 /// // more bytes is the string data.
 /// fn pascal_str(input: &[u8]) -> PResult<&[u8], &[u8]> {
@@ -1038,9 +1038,9 @@ where
 ///
 /// # Example
 /// ```
-/// # use pars::prelude::*;
-/// # use pars::basic::{take, try_flat_map};
-/// # use pars::bytes::{self, PResult, ErrorKind};
+/// # use parsly::prelude::*;
+/// # use parsly::basic::{take, try_flat_map};
+/// # use parsly::bytes::{self, PResult, ErrorKind};
 /// fn my_parser(input: &[u8]) -> PResult<&[u8], &[u8]> {
 ///     try_flat_map(bytes::u8, |value| {
 ///         if value < 10 {
@@ -1121,9 +1121,9 @@ where
 ///
 /// # Example
 /// ```
-/// # use pars::prelude::*;
-/// # use pars::basic::verbatim;
-/// # use pars::unicode::PResult;
+/// # use parsly::prelude::*;
+/// # use parsly::basic::verbatim;
+/// # use parsly::unicode::PResult;
 /// fn hello(input: &str) -> PResult<&str, &str> {
 ///     verbatim("hello").ok_into().parse(input)
 /// }
@@ -1146,9 +1146,9 @@ where
 ///
 /// # Example
 /// ```
-/// # use pars::prelude::*;
-/// # use pars::unicode::PResult;
-/// # use pars::basic::pop;
+/// # use parsly::prelude::*;
+/// # use parsly::unicode::PResult;
+/// # use parsly::basic::pop;
 /// fn my_parser(input: &str) -> PResult<char, &str> {
 ///    pop.parse(input)
 /// }
@@ -1201,9 +1201,9 @@ where
 ///
 /// # Example
 /// ```
-/// # use pars::prelude::*;
-/// # use pars::basic::or_value;
-/// # use pars::unicode::{self, PResult};
+/// # use parsly::prelude::*;
+/// # use parsly::basic::or_value;
+/// # use parsly::unicode::{self, PResult};
 /// fn my_parser(input: &str) -> PResult<char, &str> {
 ///     or_value(unicode::strict::char, '\0').parse(input)
 /// }
@@ -1258,9 +1258,9 @@ where
 ///
 /// # Example
 /// ```
-/// # use pars::prelude::*;
-/// # use pars::basic::or_default;
-/// # use pars::unicode::{self, PResult};
+/// # use parsly::prelude::*;
+/// # use parsly::basic::or_default;
+/// # use parsly::unicode::{self, PResult};
 /// fn my_parser(input: &str) -> PResult<char, &str> {
 ///     or_default(unicode::strict::char).parse(input)
 /// }
@@ -1316,9 +1316,9 @@ where
 ///
 /// # Example
 /// ```
-/// # use pars::prelude::*;
-/// # use pars::basic::or_else;
-/// # use pars::unicode::{self, PResult};
+/// # use parsly::prelude::*;
+/// # use parsly::basic::or_else;
+/// # use parsly::unicode::{self, PResult};
 /// fn my_parser(input: &str) -> PResult<char, &str> {
 ///     or_else(unicode::strict::char, || '\0').parse(input)
 /// }
@@ -1430,9 +1430,9 @@ where
 ///
 /// # Example
 /// ```
-/// # use pars::prelude::*;
-/// # use pars::basic::repeated_until;
-/// # use pars::bytes::{self, PResult};
+/// # use parsly::prelude::*;
+/// # use parsly::basic::repeated_until;
+/// # use parsly::bytes::{self, PResult};
 /// fn c_str_len(input: &[u8]) -> PResult<usize, &[u8]> {
 ///     repeated_until(bytes::u8, bytes::verbatim(b"\x00"), |iter| iter.count())
 ///         .map(|(len, _)| len) // we only want the length
@@ -1538,10 +1538,10 @@ where
 ///
 /// # Example
 /// ```
-/// # use pars::prelude::*;
-/// # use pars::basic::try_repeated_until;
-/// # use pars::ErrorKind;
-/// # use pars::bytes::{self, PResult};
+/// # use parsly::prelude::*;
+/// # use parsly::basic::try_repeated_until;
+/// # use parsly::ErrorKind;
+/// # use parsly::bytes::{self, PResult};
 /// fn c_str_len(input: &[u8]) -> PResult<usize, &[u8]> {
 ///     try_repeated_until(bytes::u8, bytes::verbatim(b"\x00"), |iter| {
 ///         let count = iter.count();
@@ -1596,9 +1596,9 @@ where
 ///
 /// # Example
 /// ```
-/// # use pars::prelude::*;
-/// # use pars::basic::collect_repeated_until;
-/// # use pars::bytes::{self, PResult};
+/// # use parsly::prelude::*;
+/// # use parsly::basic::collect_repeated_until;
+/// # use parsly::bytes::{self, PResult};
 /// fn c_str(input: &[u8]) -> PResult<Vec<u8>, &[u8]> {
 ///     collect_repeated_until(bytes::u8, bytes::verbatim(b"\x00"))
 ///         .map(|(s, _)| s)
@@ -1718,9 +1718,9 @@ where
 ///
 /// # Example
 /// ```
-/// # use pars::prelude::*;
-/// # use pars::basic::repeated;
-/// # use pars::bytes::{self, PResult};
+/// # use parsly::prelude::*;
+/// # use parsly::basic::repeated;
+/// # use parsly::bytes::{self, PResult};
 /// fn my_parser(input: &[u8]) -> PResult<u32, &[u8]> {
 ///     repeated(bytes::u8, 2..=4, |iter| {
 ///         iter.map(|byte| byte as u32).sum()
@@ -1839,10 +1839,10 @@ where
 ///
 /// # Example
 /// ```
-/// # use pars::prelude::*;
-/// # use pars::basic::try_repeated;
-/// # use pars::bytes::{self, PResult};
-/// # use pars::ErrorKind;
+/// # use parsly::prelude::*;
+/// # use parsly::basic::try_repeated;
+/// # use parsly::bytes::{self, PResult};
+/// # use parsly::ErrorKind;
 /// fn my_parser(input: &[u8]) -> PResult<u32, &[u8]> {
 ///     try_repeated(bytes::u8, 2..=4, |iter| {
 ///         let sum = iter.map(|byte| byte as u32).sum();
@@ -1898,10 +1898,10 @@ where
 ///
 /// # Example
 /// ```
-/// # use pars::prelude::*;
-/// # use pars::basic::collect_repeated;
-/// # use pars::unicode::PResult;
-/// use pars::unicode::{strict::char_with_prop, prop::Alphabetic};
+/// # use parsly::prelude::*;
+/// # use parsly::basic::collect_repeated;
+/// # use parsly::unicode::PResult;
+/// use parsly::unicode::{strict::char_with_prop, prop::Alphabetic};
 ///
 /// fn my_parser(input: &str) -> PResult<String, &str> {
 ///     collect_repeated(char_with_prop(Alphabetic), 3..=5)
@@ -1989,9 +1989,9 @@ where
 ///
 /// # Example
 /// ```
-/// # use pars::prelude::*;
-/// # use pars::basic::array;
-/// # use pars::bytes::{self, PResult};
+/// # use parsly::prelude::*;
+/// # use parsly::basic::array;
+/// # use parsly::bytes::{self, PResult};
 /// fn my_parser(input: &[u8]) -> PResult<[u8; 4], &[u8]> {
 ///     array(bytes::u8).parse(input)
 /// }
@@ -2016,10 +2016,10 @@ where
 ///
 /// # Example
 /// ```
-/// # use pars::prelude::*;
-/// # use pars::unicode::PResult;
-/// use pars::basic::eof;
-/// use pars::unicode::strict::verbatim;
+/// # use parsly::prelude::*;
+/// # use parsly::unicode::PResult;
+/// use parsly::basic::eof;
+/// use parsly::unicode::strict::verbatim;
 ///
 /// fn my_parser(input: &str) -> PResult<(), &str> {
 ///     verbatim("hello").then(eof).with(|| ()).parse(input)
@@ -2075,10 +2075,10 @@ where
 ///
 /// # Example
 /// ```
-/// # use pars::prelude::*;
-/// # use pars::basic::complete;
-/// # use pars::unicode::PResult;
-/// use pars::unicode::strict::verbatim;
+/// # use parsly::prelude::*;
+/// # use parsly::basic::complete;
+/// # use parsly::unicode::PResult;
+/// use parsly::unicode::strict::verbatim;
 ///
 /// fn my_parser(input: &str) -> PResult<(), &str> {
 ///     complete(verbatim("hello").with(|| ())).parse(input)
@@ -2135,9 +2135,9 @@ where
 ///
 /// # Example
 /// ```
-/// # use pars::prelude::*;
-/// # use pars::basic::spanned;
-/// # use pars::bytes::{self, PResult};
+/// # use parsly::prelude::*;
+/// # use parsly::basic::spanned;
+/// # use parsly::bytes::{self, PResult};
 /// fn my_parser(input: &[u8]) -> PResult<(u32, Span<&[u8]>), &[u8]> {
 ///     spanned(bytes::be::u32).parse(input)
 /// }
@@ -2183,9 +2183,9 @@ where
 ///
 /// # Example
 /// ```
-/// # use pars::prelude::*;
-/// # use pars::basic::spanned_into;
-/// # use pars::bytes::{self, PResult};
+/// # use parsly::prelude::*;
+/// # use parsly::basic::spanned_into;
+/// # use parsly::bytes::{self, PResult};
 /// fn my_parser(input: &[u8]) -> PResult<(u32, &[u8]), &[u8]> {
 ///     spanned_into(bytes::be::u32).parse(input)
 /// }
@@ -2243,9 +2243,9 @@ where
 ///
 /// # Example
 /// ```
-/// # use pars::prelude::*;
-/// # use pars::basic::recognize;
-/// # use pars::bytes::{self, PResult};
+/// # use parsly::prelude::*;
+/// # use parsly::basic::recognize;
+/// # use parsly::bytes::{self, PResult};
 /// fn my_parser(input: &[u8]) -> PResult<Span<&[u8]>, &[u8]> {
 ///     recognize(bytes::be::u32).parse(input)
 /// }
@@ -2304,9 +2304,9 @@ where
 ///
 /// # Example
 /// ```
-/// # use pars::prelude::*;
-/// # use pars::basic::cond;
-/// # use pars::bytes::{self, PResult};
+/// # use parsly::prelude::*;
+/// # use parsly::basic::cond;
+/// # use parsly::bytes::{self, PResult};
 /// fn my_parser(input: &[u8]) -> PResult<Option<u32>, &[u8]> {
 ///     bytes::u8.flat_map(|b| {
 ///         cond(bytes::be::u32, b != 0)
@@ -2367,9 +2367,9 @@ where
 ///
 /// # Example
 /// ```
-/// # use pars::prelude::*;
-/// # use pars::bytes::{self, PResult};
-/// # use pars::basic::verify;
+/// # use parsly::prelude::*;
+/// # use parsly::bytes::{self, PResult};
+/// # use parsly::basic::verify;
 /// fn non_zero(input: &[u8]) -> PResult<u32, &[u8]> {
 ///     verify(bytes::be::u32, |v| *v != 0).parse(input)
 /// }
@@ -2426,9 +2426,9 @@ where
 ///
 /// # Example
 /// ```
-/// # use pars::prelude::*;
-/// # use pars::ascii::{self, PResult};
-/// # use pars::basic::not;
+/// # use parsly::prelude::*;
+/// # use parsly::ascii::{self, PResult};
+/// # use parsly::basic::not;
 /// fn my_parser(input: &str) -> PResult<(), &str> {
 ///     not(ascii::strict::char_with_prop(ascii::prop::Printable)).parse(input)
 /// }
@@ -2481,9 +2481,9 @@ where
 ///
 /// # Example
 /// ```
-/// # use pars::prelude::*;
-/// # use pars::bytes::{self, PResult};
-/// # use pars::basic::opt;
+/// # use parsly::prelude::*;
+/// # use parsly::bytes::{self, PResult};
+/// # use parsly::basic::opt;
 /// fn my_parser(input: &[u8]) -> PResult<Option<&[u8]>, &[u8]> {
 ///     opt(bytes::verbatim("hello").ok_into()).parse(input)
 /// }
@@ -2536,9 +2536,9 @@ where
 ///
 /// # Example
 /// ```
-/// # use pars::prelude::*;
-/// # use pars::bytes::{self, PResult};
-/// # use pars::basic::peek;
+/// # use parsly::prelude::*;
+/// # use parsly::bytes::{self, PResult};
+/// # use parsly::basic::peek;
 /// fn my_parser(input: &[u8]) -> PResult<u32, &[u8]> {
 ///     peek(bytes::be::u32).parse(input)
 /// }
@@ -2561,9 +2561,9 @@ where
 ///
 /// # Example
 /// ```
-/// # use pars::prelude::*;
-/// # use pars::bytes::{self, PResult};
-/// # use pars::basic::remaining;
+/// # use parsly::prelude::*;
+/// # use parsly::bytes::{self, PResult};
+/// # use parsly::basic::remaining;
 /// fn my_parser(input: &[u8]) -> PResult<(u8, &[u8]), &[u8]> {
 ///     bytes::u8.then(remaining).parse(input)
 /// }
@@ -2584,9 +2584,9 @@ pub fn remaining<I: Input, E: Error<I>>(mut input: I) -> PResult<I, I, E> {
 ///
 /// # Example
 /// ```
-/// # use pars::prelude::*;
-/// # use pars::bytes::{self, PResult};
-/// # use pars::basic::remaining_len;
+/// # use parsly::prelude::*;
+/// # use parsly::bytes::{self, PResult};
+/// # use parsly::basic::remaining_len;
 /// fn my_parser(input: &[u8]) -> PResult<(u8, usize), &[u8]> {
 ///     bytes::u8.then(remaining_len).parse(input)
 /// }
@@ -2636,9 +2636,9 @@ where
 ///
 /// # Example
 /// ```
-/// # use pars::prelude::*;
-/// # use pars::bytes::{self, PResult};
-/// # use pars::basic::by_ref;
+/// # use parsly::prelude::*;
+/// # use parsly::bytes::{self, PResult};
+/// # use parsly::basic::by_ref;
 /// fn my_parser(input: &[u8]) -> PResult<u8, &[u8]> {
 ///     by_ref(&bytes::u8).parse(input)
 /// }
@@ -2699,9 +2699,9 @@ where
 ///
 /// # Example
 /// ```
-/// # use pars::prelude::*;
-/// # use pars::unicode::{self, PResult};
-/// # use pars::basic::prefix;
+/// # use parsly::prelude::*;
+/// # use parsly::unicode::{self, PResult};
+/// # use parsly::basic::prefix;
 /// fn my_parser(input: &str) -> PResult<char, &str> {
 ///     prefix(
 ///         unicode::strict::verbatim("hello"),
@@ -2768,9 +2768,9 @@ where
 ///
 /// # Example
 /// ```
-/// # use pars::prelude::*;
-/// # use pars::unicode::{self, PResult};
-/// # use pars::basic::suffix;
+/// # use parsly::prelude::*;
+/// # use parsly::unicode::{self, PResult};
+/// # use parsly::basic::suffix;
 /// fn my_parser(input: &str) -> PResult<char, &str> {
 ///     suffix(
 ///         unicode::strict::char,
@@ -2840,9 +2840,9 @@ where
 ///
 /// # Example
 /// ```
-/// # use pars::prelude::*;
-/// # use pars::unicode::{self, PResult};
-/// # use pars::basic::delimited;
+/// # use parsly::prelude::*;
+/// # use parsly::unicode::{self, PResult};
+/// # use parsly::basic::delimited;
 /// fn my_parser(input: &str) -> PResult<char, &str> {
 ///     delimited(
 ///         unicode::strict::verbatim("foo"),
@@ -2917,9 +2917,9 @@ where
 ///
 /// # Example
 /// ```
-/// # use pars::prelude::*;
-/// # use pars::unicode::{self, PResult};
-/// # use pars::basic::separated_pair;
+/// # use parsly::prelude::*;
+/// # use parsly::unicode::{self, PResult};
+/// # use parsly::basic::separated_pair;
 /// fn my_parser(input: &str) -> PResult<(char, char), &str> {
 ///     separated_pair(
 ///         unicode::strict::char,
@@ -2961,7 +2961,7 @@ where
 ///
 /// # Example
 /// ```
-/// # use pars::basic::Range;
+/// # use parsly::basic::Range;
 /// let range = ..;
 /// assert_eq!(range.minimum(), 0);
 /// assert_eq!(range.maximum(), usize::MAX);
@@ -3242,10 +3242,10 @@ where
 ///
 /// # Example
 /// ```
-/// # use pars::prelude::*;
-/// # use pars::ErrorKind;
-/// # use pars::basic::try_separated;
-/// # use pars::unicode::{self, PResult};
+/// # use parsly::prelude::*;
+/// # use parsly::ErrorKind;
+/// # use parsly::basic::try_separated;
+/// # use parsly::unicode::{self, PResult};
 /// fn my_parser(input: &str) -> PResult<Vec<char>, &str> {
 ///     try_separated(
 ///         unicode::strict::char,
@@ -3323,9 +3323,9 @@ where
 ///
 /// # Example
 /// ```
-/// # use pars::prelude::*;
-/// # use pars::basic::separated;
-/// # use pars::unicode::{self, PResult};
+/// # use parsly::prelude::*;
+/// # use parsly::basic::separated;
+/// # use parsly::unicode::{self, PResult};
 /// fn my_parser(input: &str) -> PResult<Vec<char>, &str> {
 ///     separated(
 ///         unicode::strict::char,
@@ -3397,9 +3397,9 @@ where
 ///
 /// # Example
 /// ```
-/// # use pars::prelude::*;
-/// # use pars::basic::collect_separated;
-/// # use pars::unicode::{self, PResult};
+/// # use parsly::prelude::*;
+/// # use parsly::basic::collect_separated;
+/// # use parsly::unicode::{self, PResult};
 /// fn my_parser(input: &str) -> PResult<Vec<char>, &str> {
 ///     // Note that `Vec<char>` is inferred from the return type of `my_parser`
 ///     collect_separated(
@@ -3478,9 +3478,9 @@ where
 ///
 /// # Example
 /// ```
-/// # use pars::prelude::*;
-/// # use pars::unicode::{self, PResult};
-/// # use pars::basic::pair;
+/// # use parsly::prelude::*;
+/// # use parsly::unicode::{self, PResult};
+/// # use parsly::basic::pair;
 /// fn my_parser(input: &str) -> PResult<(char, char), &str> {
 ///     pair(
 ///         unicode::strict::char,
@@ -3549,9 +3549,9 @@ where
 ///
 /// # Example
 /// ```
-/// # use pars::prelude::*;
-/// # use pars::unicode::{self, PResult};
-/// # use pars::basic::either;
+/// # use parsly::prelude::*;
+/// # use parsly::unicode::{self, PResult};
+/// # use parsly::basic::either;
 /// fn my_parser(input: &str) -> PResult<&str, &str> {
 ///     either(
 ///         unicode::strict::verbatim("foo").ok_into(),
@@ -3617,10 +3617,10 @@ where
 ///
 /// # Example
 /// ```
-/// # use pars::prelude::*;
-/// # use pars::{PResult, Error};
-/// # use pars::basic::res_into;
-/// # use pars::bytes;
+/// # use parsly::prelude::*;
+/// # use parsly::{PResult, Error};
+/// # use parsly::basic::res_into;
+/// # use parsly::bytes;
 /// #[derive(Debug, PartialEq)]
 /// struct MyError<'a>(&'a [u8]);
 ///
@@ -3668,9 +3668,9 @@ where
 ///
 /// # Example
 /// ```
-/// # use pars::prelude::*;
-/// # use pars::basic::ok_into;
-/// # use pars::bytes::{self, PResult};
+/// # use parsly::prelude::*;
+/// # use parsly::basic::ok_into;
+/// # use parsly::bytes::{self, PResult};
 /// fn my_parser(input: &[u8]) -> PResult<Vec<u8>, &[u8]> {
 ///     ok_into(bytes::u8.array::<5>()).parse(input)
 /// }
@@ -3696,10 +3696,10 @@ where
 ///
 /// # Example
 /// ```
-/// # use pars::prelude::*;
-/// # use pars::{PResult, Error};
-/// # use pars::basic::err_into;
-/// # use pars::bytes;
+/// # use parsly::prelude::*;
+/// # use parsly::{PResult, Error};
+/// # use parsly::basic::err_into;
+/// # use parsly::bytes;
 /// #[derive(Debug, PartialEq)]
 /// struct MyError<'a>(&'a [u8]);
 ///
@@ -3785,10 +3785,10 @@ where
 ///
 /// # Example
 /// ```
-/// # use pars::prelude::*;
-/// # use pars::{PResult, Error};
-/// # use pars::basic::res_try_into;
-/// # use pars::bytes;
+/// # use parsly::prelude::*;
+/// # use parsly::{PResult, Error};
+/// # use parsly::basic::res_try_into;
+/// # use parsly::bytes;
 /// #[derive(Debug, PartialEq)]
 /// struct MyError<'a>(&'a [u8]);
 ///
@@ -3839,9 +3839,9 @@ where
 ///
 /// # Example
 /// ```
-/// # use pars::prelude::*;
-/// # use pars::basic::ok_try_into;
-/// # use pars::bytes::{self, PResult};
+/// # use parsly::prelude::*;
+/// # use parsly::basic::ok_try_into;
+/// # use parsly::bytes::{self, PResult};
 /// fn my_parser(input: &[u8]) -> PResult<char, &[u8]> {
 ///     ok_try_into(bytes::be::u32).parse(input)
 /// }
