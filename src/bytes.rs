@@ -85,6 +85,23 @@ pub trait ByteSymbol {
     fn parse_byte<I>(input: I) -> PResult<core::primitive::u8, I>
     where
         I: Input<Symbol = Self>;
+
+    /// Returns the remaining input as a byte slice, if the input is contiguous.
+    ///
+    /// Returns [`None`] for input types not backed by a contiguous byte slice.
+    ///
+    /// Implementors must ensure that each byte in the returned slice corresponds
+    /// to exactly one symbol returned by [`Input::next`]. A common mistake is to
+    /// convert a [`str`] to bytes for an input whose symbol type is [`char`]: a
+    /// multi-byte [`char`] occupies more than one byte but yields only one symbol,
+    /// which would cause parsers to advance by the wrong count.
+    fn try_as_byte_slice<I>(input: &I) -> Option<&[core::primitive::u8]>
+    where
+        I: Input<Symbol = Self>,
+    {
+        let _ = input;
+        None
+    }
 }
 
 /// An [`Input`] stream of bytes
@@ -95,6 +112,19 @@ pub trait ByteInput: Input {
     /// error may be returned when a symbol cannot be represented
     /// as a byte.
     fn parse_byte(self) -> PResult<core::primitive::u8, Self>;
+
+    /// Returns the remaining input as a byte slice, if the input is contiguous.
+    ///
+    /// Returns [`None`] for input types not backed by a contiguous byte slice.
+    ///
+    /// Implementors must ensure that each byte in the returned slice corresponds
+    /// to exactly one symbol returned by [`Input::next`]. A common mistake is to
+    /// convert a [`str`] to bytes for an input whose symbol type is [`char`]: a
+    /// multi-byte [`char`] occupies more than one byte but yields only one symbol,
+    /// which would cause parsers to advance by the wrong count.
+    fn try_as_byte_slice(&self) -> Option<&[core::primitive::u8]> {
+        None
+    }
 }
 
 impl<I: Input> Error<I> {
@@ -141,6 +171,10 @@ where
     fn parse_byte(self) -> PResult<core::primitive::u8, Self> {
         <I::Symbol as ByteSymbol>::parse_byte(self)
     }
+
+    fn try_as_byte_slice(&self) -> Option<&[core::primitive::u8]> {
+        <Self::Symbol as ByteSymbol>::try_as_byte_slice(self)
+    }
 }
 
 impl ByteSymbol for core::primitive::u8 {
@@ -149,6 +183,13 @@ impl ByteSymbol for core::primitive::u8 {
         I: Input<Symbol = Self>,
     {
         pop(input)
+    }
+
+    fn try_as_byte_slice<I>(input: &I) -> Option<&[core::primitive::u8]>
+    where
+        I: Input<Symbol = Self>,
+    {
+        input.try_as_slice()
     }
 }
 
@@ -159,6 +200,13 @@ impl ByteSymbol for core::primitive::i8 {
     {
         pop.map(|b: Self| b.cast_unsigned()).parse(input)
     }
+
+    fn try_as_byte_slice<I>(input: &I) -> Option<&[core::primitive::u8]>
+    where
+        I: Input<Symbol = Self>,
+    {
+        unsafe { core::mem::transmute(input.try_as_slice()) }
+    }
 }
 
 #[cfg(feature = "ascii")]
@@ -168,6 +216,13 @@ impl ByteSymbol for crate::ascii::AsciiChar {
         I: Input<Symbol = Self>,
     {
         pop.map(|ch: Self| ch.as_byte()).parse(input)
+    }
+
+    fn try_as_byte_slice<I>(input: &I) -> Option<&[core::primitive::u8]>
+    where
+        I: Input<Symbol = Self>,
+    {
+        unsafe { core::mem::transmute(input.try_as_slice()) }
     }
 }
 
@@ -193,22 +248,36 @@ where
         let mut expected = self.0.as_ref();
         let mut rem = input.clone();
 
-        while let Some(ex) = expected.next() {
-            let tmp = rem.clone();
-            match rem.parse_byte() {
-                Ok(Success(b, new_rem)) => {
-                    if b != ex {
-                        return Err(Failure(PError::invalid_input(tmp), input));
-                    }
-                    rem = new_rem;
+        if let Some(bytes) = input.try_as_byte_slice() {
+            let pos = crate::slice_ops::mismatch_u8(bytes, expected);
+            rem.advance_by(pos);
+            if pos != expected.len() {
+                if pos == bytes.len() {
+                    Err(Failure(PError::need_more_input(rem), input))
+                } else {
+                    Err(Failure(PError::invalid_input(rem), input))
                 }
-                Err(Failure(e, _)) => {
-                    return Err(Failure(e, input));
+            } else {
+                Ok(Success(super::Span::new(input, rem.clone()), rem))
+            }
+        } else {
+            while let Some(ex) = expected.next() {
+                let tmp = rem.clone();
+                match rem.parse_byte() {
+                    Ok(Success(b, new_rem)) => {
+                        if b != ex {
+                            return Err(Failure(PError::invalid_input(tmp), input));
+                        }
+                        rem = new_rem;
+                    }
+                    Err(Failure(e, _)) => {
+                        return Err(Failure(e, input));
+                    }
                 }
             }
-        }
 
-        Ok(Success(super::Span::new(input, rem.clone()), rem))
+            Ok(Success(super::Span::new(input, rem.clone()), rem))
+        }
     }
 }
 
@@ -275,104 +344,133 @@ pub fn ascii_char<I: ByteInput>(input: I) -> PResult<crate::ascii::AsciiChar, I>
 ///
 /// assert!(utf8_char.parse(b"\xff\xff\xff\xff").is_err());
 /// ```
-pub fn utf8_char<I: ByteInput>(input: I) -> PResult<char, I> {
-    let Success(b0, rem) = input.clone().parse_byte()?;
-
-    if (b0 & 0b1000_0000) == 0 {
-        let ch = unsafe { char::from_u32_unchecked(b0.into()) };
-        Ok(Success(ch, rem))
-    } else if (b0 & 0b1110_0000) == 0b1100_0000 {
-        let tmp = rem.clone();
-        let (b1, rem) = match rem.parse_byte() {
-            Ok(Success(b1, rem)) => (b1, rem),
-            Err(Failure(e, _)) => {
-                return Err(Failure(e, input.clone()));
-            }
-        };
-        if (b1 & 0b1100_0000) != 0b1000_0000 {
-            return Err(Failure(Error::invalid_input(tmp), input));
-        }
-        let b0 = u32::from(b0) & 0b0001_1111;
-        let b1 = u32::from(b1) & 0b0011_1111;
-        let ch = (b0 << 6) | b1;
-        if let Some(ch) = char::from_u32(ch) {
-            Ok(Success(ch, rem))
+pub fn utf8_char<I: ByteInput>(mut input: I) -> PResult<char, I> {
+    if let Some(s) = input.try_as_str() {
+        let mut chars = s.chars();
+        if let Some(ch) = chars.next() {
+            input.advance_by(1);
+            Ok(Success(ch, input))
         } else {
-            Err(Failure(Error::invalid_input(input.clone()), input))
+            Err(Failure(Error::need_more_input(input.clone()), input))
         }
-    } else if (b0 & 0b1111_0000) == 0b1110_0000 {
-        let tmp = rem.clone();
-        let (b1, rem) = match rem.parse_byte() {
-            Ok(Success(b1, rem)) => (b1, rem),
-            Err(Failure(e, _)) => {
-                return Err(Failure(e, input.clone()));
+    } else if let Some(bytes) = input.try_as_byte_slice() {
+        let mut pos = 0usize;
+        match utf8_decode::try_decode_char(bytes, &mut pos) {
+            Ok(Some((ch, len))) => {
+                input.advance_by(len.into());
+                Ok(Success(ch, input))
             }
-        };
-        if (b1 & 0b1100_0000) != 0b1000_0000 {
-            return Err(Failure(Error::invalid_input(tmp), input));
-        }
-        let tmp = rem.clone();
-        let (b2, rem) = match rem.parse_byte() {
-            Ok(Success(b2, rem)) => (b2, rem),
-            Err(Failure(e, _)) => {
-                return Err(Failure(e, input.clone()));
+            Ok(None) => Err(Failure(Error::need_more_input(input.clone()), input)),
+            Err(utf8_decode::Utf8Error { offset, len: 0 }) => {
+                let rem = input.clone();
+                input.advance_by(offset);
+                Err(Failure(Error::need_more_input(input), rem))
             }
-        };
-        if (b2 & 0b1100_0000) != 0b1000_0000 {
-            return Err(Failure(Error::invalid_input(tmp), input));
-        }
-        let b0 = u32::from(b0) & 0b0000_1111;
-        let b1 = u32::from(b1) & 0b0011_1111;
-        let b2 = u32::from(b2) & 0b0011_1111;
-        let ch = (b0 << 12) | (b1 << 6) | b2;
-        if let Some(ch) = char::from_u32(ch) {
-            Ok(Success(ch, rem))
-        } else {
-            Err(Failure(Error::invalid_input(input.clone()), input))
-        }
-    } else if (b0 & 0b1111_1000) == 0b1111_0000 {
-        let tmp = rem.clone();
-        let (b1, rem) = match rem.parse_byte() {
-            Ok(Success(b1, rem)) => (b1, rem),
-            Err(Failure(e, _)) => {
-                return Err(Failure(e, input.clone()));
+            Err(utf8_decode::Utf8Error { offset, .. }) => {
+                let rem = input.clone();
+                input.advance_by(offset);
+                Err(Failure(Error::invalid_input(input), rem))
             }
-        };
-        if (b1 & 0b1100_0000) != 0b1000_0000 {
-            return Err(Failure(Error::invalid_input(tmp), input));
-        }
-        let tmp = rem.clone();
-        let (b2, rem) = match rem.parse_byte() {
-            Ok(Success(b2, rem)) => (b2, rem),
-            Err(Failure(e, _)) => {
-                return Err(Failure(e, input.clone()));
-            }
-        };
-        if (b2 & 0b1100_0000) != 0b1000_0000 {
-            return Err(Failure(Error::invalid_input(tmp), input));
-        }
-        let tmp = rem.clone();
-        let (b3, rem) = match rem.parse_byte() {
-            Ok(Success(b3, rem)) => (b3, rem),
-            Err(Failure(e, _)) => {
-                return Err(Failure(e, input.clone()));
-            }
-        };
-        if (b3 & 0b1100_0000) != 0b1000_0000 {
-            return Err(Failure(Error::invalid_input(tmp), input));
-        }
-        let b0 = u32::from(b0) & 0b0000_0111;
-        let b1 = u32::from(b1) & 0b0011_1111;
-        let b2 = u32::from(b2) & 0b0011_1111;
-        let b3 = u32::from(b3) & 0b0011_1111;
-        let ch = (b0 << 18) | (b1 << 12) | (b2 << 6) | b3;
-        if let Some(ch) = char::from_u32(ch) {
-            Ok(Success(ch, rem))
-        } else {
-            Err(Failure(Error::invalid_input(input.clone()), input))
         }
     } else {
-        Err(Failure(Error::invalid_input(input.clone()), input))
+        let Success(b0, rem) = input.clone().parse_byte()?;
+
+        if (b0 & 0b1000_0000) == 0 {
+            let ch = unsafe { char::from_u32_unchecked(b0.into()) };
+            Ok(Success(ch, rem))
+        } else if (b0 & 0b1110_0000) == 0b1100_0000 {
+            let tmp = rem.clone();
+            let (b1, rem) = match rem.parse_byte() {
+                Ok(Success(b1, rem)) => (b1, rem),
+                Err(Failure(e, _)) => {
+                    return Err(Failure(e, input.clone()));
+                }
+            };
+            if (b1 & 0b1100_0000) != 0b1000_0000 {
+                return Err(Failure(Error::invalid_input(tmp), input));
+            }
+            let b0 = u32::from(b0) & 0b0001_1111;
+            let b1 = u32::from(b1) & 0b0011_1111;
+            let ch = (b0 << 6) | b1;
+            if let Some(ch) = char::from_u32(ch) {
+                Ok(Success(ch, rem))
+            } else {
+                Err(Failure(Error::invalid_input(input.clone()), input))
+            }
+        } else if (b0 & 0b1111_0000) == 0b1110_0000 {
+            let tmp = rem.clone();
+            let (b1, rem) = match rem.parse_byte() {
+                Ok(Success(b1, rem)) => (b1, rem),
+                Err(Failure(e, _)) => {
+                    return Err(Failure(e, input.clone()));
+                }
+            };
+            if (b1 & 0b1100_0000) != 0b1000_0000 {
+                return Err(Failure(Error::invalid_input(tmp), input));
+            }
+            let tmp = rem.clone();
+            let (b2, rem) = match rem.parse_byte() {
+                Ok(Success(b2, rem)) => (b2, rem),
+                Err(Failure(e, _)) => {
+                    return Err(Failure(e, input.clone()));
+                }
+            };
+            if (b2 & 0b1100_0000) != 0b1000_0000 {
+                return Err(Failure(Error::invalid_input(tmp), input));
+            }
+            let b0 = u32::from(b0) & 0b0000_1111;
+            let b1 = u32::from(b1) & 0b0011_1111;
+            let b2 = u32::from(b2) & 0b0011_1111;
+            let ch = (b0 << 12) | (b1 << 6) | b2;
+            if let Some(ch) = char::from_u32(ch) {
+                Ok(Success(ch, rem))
+            } else {
+                Err(Failure(Error::invalid_input(input.clone()), input))
+            }
+        } else if (b0 & 0b1111_1000) == 0b1111_0000 {
+            let tmp = rem.clone();
+            let (b1, rem) = match rem.parse_byte() {
+                Ok(Success(b1, rem)) => (b1, rem),
+                Err(Failure(e, _)) => {
+                    return Err(Failure(e, input.clone()));
+                }
+            };
+            if (b1 & 0b1100_0000) != 0b1000_0000 {
+                return Err(Failure(Error::invalid_input(tmp), input));
+            }
+            let tmp = rem.clone();
+            let (b2, rem) = match rem.parse_byte() {
+                Ok(Success(b2, rem)) => (b2, rem),
+                Err(Failure(e, _)) => {
+                    return Err(Failure(e, input.clone()));
+                }
+            };
+            if (b2 & 0b1100_0000) != 0b1000_0000 {
+                return Err(Failure(Error::invalid_input(tmp), input));
+            }
+            let tmp = rem.clone();
+            let (b3, rem) = match rem.parse_byte() {
+                Ok(Success(b3, rem)) => (b3, rem),
+                Err(Failure(e, _)) => {
+                    return Err(Failure(e, input.clone()));
+                }
+            };
+            if (b3 & 0b1100_0000) != 0b1000_0000 {
+                return Err(Failure(Error::invalid_input(tmp), input));
+            }
+            let b0 = u32::from(b0) & 0b0000_0111;
+            let b1 = u32::from(b1) & 0b0011_1111;
+            let b2 = u32::from(b2) & 0b0011_1111;
+            let b3 = u32::from(b3) & 0b0011_1111;
+            let ch = (b0 << 18) | (b1 << 12) | (b2 << 6) | b3;
+            if let Some(ch) = char::from_u32(ch) {
+                Ok(Success(ch, rem))
+            } else {
+                Err(Failure(Error::invalid_input(input.clone()), input))
+            }
+        } else {
+            Err(Failure(Error::invalid_input(input.clone()), input))
+        }
     }
 }
 
@@ -506,10 +604,21 @@ pub mod be {
     ///
     /// assert_eq!(u16.parse(b"\x01\x02".as_slice()), Ok(Success(0x0102u16, b"".as_slice())));
     /// ```
-    pub fn u16<I: ByteInput>(input: I) -> PResult<core::primitive::u16, I> {
-        u8.array()
-            .map(core::primitive::u16::from_be_bytes)
-            .parse(input)
+    pub fn u16<I: ByteInput>(mut input: I) -> PResult<core::primitive::u16, I> {
+        if let Some(bytes) = input.try_as_byte_slice() {
+            if let Some(&chunk) = bytes.first_chunk() {
+                input.advance_by(2);
+                Ok(Success(core::primitive::u16::from_be_bytes(chunk), input))
+            } else {
+                let rem = input.clone();
+                input.advance_by(bytes.len());
+                Err(Failure(Error::need_more_input(input), rem))
+            }
+        } else {
+            u8.array()
+                .map(core::primitive::u16::from_be_bytes)
+                .parse(input)
+        }
     }
 
     /// Parser that reads 3 bytes and returns them as a big-endian 24-bit unsigned integer stored in a [`u32`](prim@u32).
@@ -521,10 +630,24 @@ pub mod be {
     ///
     /// assert_eq!(u24.parse(b"\x01\x02\x03".as_slice()), Ok(Success(0x010203u32, b"".as_slice())));
     /// ```
-    pub fn u24<I: ByteInput>(input: I) -> PResult<core::primitive::u32, I> {
-        u8.array()
-            .map(|[b0, b1, b2]| core::primitive::u32::from_be_bytes([0, b0, b1, b2]))
-            .parse(input)
+    pub fn u24<I: ByteInput>(mut input: I) -> PResult<core::primitive::u32, I> {
+        if let Some(bytes) = input.try_as_byte_slice() {
+            if let Some(&[b0, b1, b2]) = bytes.first_chunk() {
+                input.advance_by(3);
+                Ok(Success(
+                    core::primitive::u32::from_be_bytes([0, b0, b1, b2]),
+                    input,
+                ))
+            } else {
+                let rem = input.clone();
+                input.advance_by(bytes.len());
+                Err(Failure(Error::need_more_input(input), rem))
+            }
+        } else {
+            u8.array()
+                .map(|[b0, b1, b2]| core::primitive::u32::from_be_bytes([0, b0, b1, b2]))
+                .parse(input)
+        }
     }
 
     /// Parser that reads 4 bytes and returns them as a big-endian [`u32`](prim@u32).
@@ -536,10 +659,21 @@ pub mod be {
     ///
     /// assert_eq!(u32.parse(b"\x01\x02\x03\x04".as_slice()), Ok(Success(0x01020304u32, b"".as_slice())));
     /// ```
-    pub fn u32<I: ByteInput>(input: I) -> PResult<core::primitive::u32, I> {
-        u8.array()
-            .map(core::primitive::u32::from_be_bytes)
-            .parse(input)
+    pub fn u32<I: ByteInput>(mut input: I) -> PResult<core::primitive::u32, I> {
+        if let Some(bytes) = input.try_as_byte_slice() {
+            if let Some(&chunk) = bytes.first_chunk() {
+                input.advance_by(4);
+                Ok(Success(core::primitive::u32::from_be_bytes(chunk), input))
+            } else {
+                let rem = input.clone();
+                input.advance_by(bytes.len());
+                Err(Failure(Error::need_more_input(input), rem))
+            }
+        } else {
+            u8.array()
+                .map(core::primitive::u32::from_be_bytes)
+                .parse(input)
+        }
     }
 
     /// Parser that reads 5 bytes and returns them as a big-endian 40-bit unsigned integer stored in a [`u64`](prim@u64).
@@ -551,30 +685,72 @@ pub mod be {
     ///
     /// assert_eq!(u40.parse(b"\x01\x02\x03\x04\x05".as_slice()), Ok(Success(0x0102030405u64, b"".as_slice())));
     /// ```
-    pub fn u40<I: ByteInput>(input: I) -> PResult<core::primitive::u64, I> {
-        u8.array()
-            .map(|[b0, b1, b2, b3, b4]| {
-                core::primitive::u64::from_be_bytes([0, 0, 0, b0, b1, b2, b3, b4])
-            })
-            .parse(input)
+    pub fn u40<I: ByteInput>(mut input: I) -> PResult<core::primitive::u64, I> {
+        if let Some(bytes) = input.try_as_byte_slice() {
+            if let Some(&[b0, b1, b2, b3, b4]) = bytes.first_chunk() {
+                input.advance_by(5);
+                Ok(Success(
+                    core::primitive::u64::from_be_bytes([0, 0, 0, b0, b1, b2, b3, b4]),
+                    input,
+                ))
+            } else {
+                let rem = input.clone();
+                input.advance_by(bytes.len());
+                Err(Failure(Error::need_more_input(input), rem))
+            }
+        } else {
+            u8.array()
+                .map(|[b0, b1, b2, b3, b4]| {
+                    core::primitive::u64::from_be_bytes([0, 0, 0, b0, b1, b2, b3, b4])
+                })
+                .parse(input)
+        }
     }
 
     /// Parser that reads 6 bytes and returns them as a big-endian 48-bit unsigned integer stored in a [`u64`](prim@u64).
-    pub fn u48<I: ByteInput>(input: I) -> PResult<core::primitive::u64, I> {
-        u8.array()
-            .map(|[b0, b1, b2, b3, b4, b5]| {
-                core::primitive::u64::from_be_bytes([0, 0, b0, b1, b2, b3, b4, b5])
-            })
-            .parse(input)
+    pub fn u48<I: ByteInput>(mut input: I) -> PResult<core::primitive::u64, I> {
+        if let Some(bytes) = input.try_as_byte_slice() {
+            if let Some(&[b0, b1, b2, b3, b4, b5]) = bytes.first_chunk() {
+                input.advance_by(6);
+                Ok(Success(
+                    core::primitive::u64::from_be_bytes([0, 0, b0, b1, b2, b3, b4, b5]),
+                    input,
+                ))
+            } else {
+                let rem = input.clone();
+                input.advance_by(bytes.len());
+                Err(Failure(Error::need_more_input(input), rem))
+            }
+        } else {
+            u8.array()
+                .map(|[b0, b1, b2, b3, b4, b5]| {
+                    core::primitive::u64::from_be_bytes([0, 0, b0, b1, b2, b3, b4, b5])
+                })
+                .parse(input)
+        }
     }
 
     /// Parser that reads 7 bytes and returns them as a big-endian 56-bit unsigned integer stored in a [`u64`](prim@u64).
-    pub fn u56<I: ByteInput>(input: I) -> PResult<core::primitive::u64, I> {
-        u8.array()
-            .map(|[b0, b1, b2, b3, b4, b5, b6]| {
-                core::primitive::u64::from_be_bytes([0, b0, b1, b2, b3, b4, b5, b6])
-            })
-            .parse(input)
+    pub fn u56<I: ByteInput>(mut input: I) -> PResult<core::primitive::u64, I> {
+        if let Some(bytes) = input.try_as_byte_slice() {
+            if let Some(&[b0, b1, b2, b3, b4, b5, b6]) = bytes.first_chunk() {
+                input.advance_by(7);
+                Ok(Success(
+                    core::primitive::u64::from_be_bytes([0, b0, b1, b2, b3, b4, b5, b6]),
+                    input,
+                ))
+            } else {
+                let rem = input.clone();
+                input.advance_by(bytes.len());
+                Err(Failure(Error::need_more_input(input), rem))
+            }
+        } else {
+            u8.array()
+                .map(|[b0, b1, b2, b3, b4, b5, b6]| {
+                    core::primitive::u64::from_be_bytes([0, b0, b1, b2, b3, b4, b5, b6])
+                })
+                .parse(input)
+        }
     }
 
     /// Parser that reads 8 bytes and returns them as a big-endian [`u64`](prim@u64).
@@ -586,85 +762,196 @@ pub mod be {
     ///
     /// assert_eq!(u64.parse(b"\x00\x00\x00\x00\x00\x00\x00\x01".as_slice()), Ok(Success(1u64, b"".as_slice())));
     /// ```
-    pub fn u64<I: ByteInput>(input: I) -> PResult<core::primitive::u64, I> {
-        u8.array()
-            .map(core::primitive::u64::from_be_bytes)
-            .parse(input)
+    pub fn u64<I: ByteInput>(mut input: I) -> PResult<core::primitive::u64, I> {
+        if let Some(bytes) = input.try_as_byte_slice() {
+            if let Some(&chunk) = bytes.first_chunk() {
+                input.advance_by(8);
+                Ok(Success(core::primitive::u64::from_be_bytes(chunk), input))
+            } else {
+                let rem = input.clone();
+                input.advance_by(bytes.len());
+                Err(Failure(Error::need_more_input(input), rem))
+            }
+        } else {
+            u8.array()
+                .map(core::primitive::u64::from_be_bytes)
+                .parse(input)
+        }
     }
 
     /// Parser that reads 9 bytes and returns them as a big-endian 72-bit unsigned integer stored in a [`u128`](prim@u128).
-    pub fn u72<I: ByteInput>(input: I) -> PResult<core::primitive::u128, I> {
-        u8.array()
-            .map(|[b0, b1, b2, b3, b4, b5, b6, b7, b8]| {
-                core::primitive::u128::from_be_bytes([
-                    0, 0, 0, 0, 0, 0, 0, b0, b1, b2, b3, b4, b5, b6, b7, b8,
-                ])
-            })
-            .parse(input)
+    pub fn u72<I: ByteInput>(mut input: I) -> PResult<core::primitive::u128, I> {
+        if let Some(bytes) = input.try_as_byte_slice() {
+            if let Some(&[b0, b1, b2, b3, b4, b5, b6, b7, b8]) = bytes.first_chunk() {
+                input.advance_by(9);
+                Ok(Success(
+                    core::primitive::u128::from_be_bytes([
+                        0, 0, 0, 0, 0, 0, 0, b0, b1, b2, b3, b4, b5, b6, b7, b8,
+                    ]),
+                    input,
+                ))
+            } else {
+                let rem = input.clone();
+                input.advance_by(bytes.len());
+                Err(Failure(Error::need_more_input(input), rem))
+            }
+        } else {
+            u8.array()
+                .map(|[b0, b1, b2, b3, b4, b5, b6, b7, b8]| {
+                    core::primitive::u128::from_be_bytes([
+                        0, 0, 0, 0, 0, 0, 0, b0, b1, b2, b3, b4, b5, b6, b7, b8,
+                    ])
+                })
+                .parse(input)
+        }
     }
 
     /// Parser that reads 10 bytes and returns them as a big-endian 80-bit unsigned integer stored in a [`u128`](prim@u128).
-    pub fn u80<I: ByteInput>(input: I) -> PResult<core::primitive::u128, I> {
-        u8.array()
-            .map(|[b0, b1, b2, b3, b4, b5, b6, b7, b8, b9]| {
-                core::primitive::u128::from_be_bytes([
-                    0, 0, 0, 0, 0, 0, b0, b1, b2, b3, b4, b5, b6, b7, b8, b9,
-                ])
-            })
-            .parse(input)
+    pub fn u80<I: ByteInput>(mut input: I) -> PResult<core::primitive::u128, I> {
+        if let Some(bytes) = input.try_as_byte_slice() {
+            if let Some(&[b0, b1, b2, b3, b4, b5, b6, b7, b8, b9]) = bytes.first_chunk() {
+                input.advance_by(10);
+                Ok(Success(
+                    core::primitive::u128::from_be_bytes([
+                        0, 0, 0, 0, 0, 0, b0, b1, b2, b3, b4, b5, b6, b7, b8, b9,
+                    ]),
+                    input,
+                ))
+            } else {
+                let rem = input.clone();
+                input.advance_by(bytes.len());
+                Err(Failure(Error::need_more_input(input), rem))
+            }
+        } else {
+            u8.array()
+                .map(|[b0, b1, b2, b3, b4, b5, b6, b7, b8, b9]| {
+                    core::primitive::u128::from_be_bytes([
+                        0, 0, 0, 0, 0, 0, b0, b1, b2, b3, b4, b5, b6, b7, b8, b9,
+                    ])
+                })
+                .parse(input)
+        }
     }
 
     /// Parser that reads 11 bytes and returns them as a big-endian 88-bit unsigned integer stored in a [`u128`](prim@u128).
-    pub fn u88<I: ByteInput>(input: I) -> PResult<core::primitive::u128, I> {
-        u8.array()
-            .map(|[b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10]| {
-                core::primitive::u128::from_be_bytes([
-                    0, 0, 0, 0, 0, b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10,
-                ])
-            })
-            .parse(input)
+    pub fn u88<I: ByteInput>(mut input: I) -> PResult<core::primitive::u128, I> {
+        if let Some(bytes) = input.try_as_byte_slice() {
+            if let Some(&[b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10]) = bytes.first_chunk() {
+                input.advance_by(11);
+                Ok(Success(
+                    core::primitive::u128::from_be_bytes([
+                        0, 0, 0, 0, 0, b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10,
+                    ]),
+                    input,
+                ))
+            } else {
+                let rem = input.clone();
+                input.advance_by(bytes.len());
+                Err(Failure(Error::need_more_input(input), rem))
+            }
+        } else {
+            u8.array()
+                .map(|[b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10]| {
+                    core::primitive::u128::from_be_bytes([
+                        0, 0, 0, 0, 0, b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10,
+                    ])
+                })
+                .parse(input)
+        }
     }
 
     /// Parser that reads 12 bytes and returns them as a big-endian 96-bit unsigned integer stored in a [`u128`](prim@u128).
-    pub fn u96<I: ByteInput>(input: I) -> PResult<core::primitive::u128, I> {
-        u8.array()
-            .map(|[b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11]| {
-                core::primitive::u128::from_be_bytes([
-                    0, 0, 0, 0, b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11,
-                ])
-            })
-            .parse(input)
+    pub fn u96<I: ByteInput>(mut input: I) -> PResult<core::primitive::u128, I> {
+        if let Some(bytes) = input.try_as_byte_slice() {
+            if let Some(&[b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11]) = bytes.first_chunk() {
+                input.advance_by(12);
+                Ok(Success(
+                    core::primitive::u128::from_be_bytes([
+                        0, 0, 0, 0, b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11,
+                    ]),
+                    input,
+                ))
+            } else {
+                let rem = input.clone();
+                input.advance_by(bytes.len());
+                Err(Failure(Error::need_more_input(input), rem))
+            }
+        } else {
+            u8.array()
+                .map(|[b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11]| {
+                    core::primitive::u128::from_be_bytes([
+                        0, 0, 0, 0, b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11,
+                    ])
+                })
+                .parse(input)
+        }
     }
 
     /// Parser that reads 13 bytes and returns them as a big-endian 104-bit unsigned integer stored in a [`u128`](prim@u128).
-    pub fn u104<I: ByteInput>(input: I) -> PResult<core::primitive::u128, I> {
-        u8.array()
-            .map(|[b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12]| {
-                core::primitive::u128::from_be_bytes([
-                    0, 0, 0, b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12,
-                ])
-            })
-            .parse(input)
+    pub fn u104<I: ByteInput>(mut input: I) -> PResult<core::primitive::u128, I> {
+        if let Some(bytes) = input.try_as_byte_slice() {
+            if let Some(&[b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12]) =
+                bytes.first_chunk()
+            {
+                input.advance_by(13);
+                Ok(Success(
+                    core::primitive::u128::from_be_bytes([
+                        0, 0, 0, b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12,
+                    ]),
+                    input,
+                ))
+            } else {
+                let rem = input.clone();
+                input.advance_by(bytes.len());
+                Err(Failure(Error::need_more_input(input), rem))
+            }
+        } else {
+            u8.array()
+                .map(|[b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12]| {
+                    core::primitive::u128::from_be_bytes([
+                        0, 0, 0, b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12,
+                    ])
+                })
+                .parse(input)
+        }
     }
 
     /// Parser that reads 14 bytes and returns them as a big-endian 112-bit unsigned integer stored in a [`u128`](prim@u128).
-    pub fn u112<I: ByteInput>(input: I) -> PResult<core::primitive::u128, I> {
-        u8.array()
-            .map(
-                |[b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13]| {
+    pub fn u112<I: ByteInput>(mut input: I) -> PResult<core::primitive::u128, I> {
+        if let Some(bytes) = input.try_as_byte_slice() {
+            if let Some(&[b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13]) =
+                bytes.first_chunk()
+            {
+                input.advance_by(14);
+                Ok(Success(
                     core::primitive::u128::from_be_bytes([
                         0, 0, b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13,
-                    ])
-                },
-            )
-            .parse(input)
+                    ]),
+                    input,
+                ))
+            } else {
+                let rem = input.clone();
+                input.advance_by(bytes.len());
+                Err(Failure(Error::need_more_input(input), rem))
+            }
+        } else {
+            u8.array()
+                .map(
+                    |[b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13]| {
+                        core::primitive::u128::from_be_bytes([
+                            0, 0, b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13,
+                        ])
+                    },
+                )
+                .parse(input)
+        }
     }
 
     /// Parser that reads 15 bytes and returns them as a big-endian 120-bit unsigned integer stored in a [`u128`](prim@u128).
-    pub fn u120<I: ByteInput>(input: I) -> PResult<core::primitive::u128, I> {
-        u8.array()
-            .map(
-                |[
+    pub fn u120<I: ByteInput>(mut input: I) -> PResult<core::primitive::u128, I> {
+        if let Some(bytes) = input.try_as_byte_slice() {
+            if let Some(
+                &[
                     b0,
                     b1,
                     b2,
@@ -680,13 +967,48 @@ pub mod be {
                     b12,
                     b13,
                     b14,
-                ]| {
+                ],
+            ) = bytes.first_chunk()
+            {
+                input.advance_by(15);
+                Ok(Success(
                     core::primitive::u128::from_be_bytes([
                         0, b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13, b14,
-                    ])
-                },
-            )
-            .parse(input)
+                    ]),
+                    input,
+                ))
+            } else {
+                let rem = input.clone();
+                input.advance_by(bytes.len());
+                Err(Failure(Error::need_more_input(input), rem))
+            }
+        } else {
+            u8.array()
+                .map(
+                    |[
+                        b0,
+                        b1,
+                        b2,
+                        b3,
+                        b4,
+                        b5,
+                        b6,
+                        b7,
+                        b8,
+                        b9,
+                        b10,
+                        b11,
+                        b12,
+                        b13,
+                        b14,
+                    ]| {
+                        core::primitive::u128::from_be_bytes([
+                            0, b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13, b14,
+                        ])
+                    },
+                )
+                .parse(input)
+        }
     }
 
     /// Parser that reads 16 bytes and returns them as a big-endian [`u128`](prim@u128).
@@ -698,10 +1020,21 @@ pub mod be {
     ///
     /// assert_eq!(u128.parse(b"\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x01".as_slice()), Ok(Success(1u128, b"".as_slice())));
     /// ```
-    pub fn u128<I: ByteInput>(input: I) -> PResult<core::primitive::u128, I> {
-        u8.array()
-            .map(core::primitive::u128::from_be_bytes)
-            .parse(input)
+    pub fn u128<I: ByteInput>(mut input: I) -> PResult<core::primitive::u128, I> {
+        if let Some(bytes) = input.try_as_byte_slice() {
+            if let Some(&chunk) = bytes.first_chunk() {
+                input.advance_by(16);
+                Ok(Success(core::primitive::u128::from_be_bytes(chunk), input))
+            } else {
+                let rem = input.clone();
+                input.advance_by(bytes.len());
+                Err(Failure(Error::need_more_input(input), rem))
+            }
+        } else {
+            u8.array()
+                .map(core::primitive::u128::from_be_bytes)
+                .parse(input)
+        }
     }
 
     /// Parser that reads 2 bytes and returns them as a big-endian [`i16`](prim@i16).
@@ -713,10 +1046,21 @@ pub mod be {
     ///
     /// assert_eq!(i16.parse(b"\xff\xfe".as_slice()), Ok(Success(-2i16, b"".as_slice())));
     /// ```
-    pub fn i16<I: ByteInput>(input: I) -> PResult<core::primitive::i16, I> {
-        u8.array()
-            .map(core::primitive::i16::from_be_bytes)
-            .parse(input)
+    pub fn i16<I: ByteInput>(mut input: I) -> PResult<core::primitive::i16, I> {
+        if let Some(bytes) = input.try_as_byte_slice() {
+            if let Some(&chunk) = bytes.first_chunk() {
+                input.advance_by(2);
+                Ok(Success(core::primitive::i16::from_be_bytes(chunk), input))
+            } else {
+                let rem = input.clone();
+                input.advance_by(bytes.len());
+                Err(Failure(Error::need_more_input(input), rem))
+            }
+        } else {
+            u8.array()
+                .map(core::primitive::i16::from_be_bytes)
+                .parse(input)
+        }
     }
 
     /// Parser that reads 3 bytes and returns them as a big-endian 24-bit signed integer stored in an [`i32`](prim@i32).
@@ -731,13 +1075,28 @@ pub mod be {
     /// assert_eq!(i24.parse(b"\xff\xff\xff".as_slice()), Ok(Success(-1i32, b"".as_slice())));
     /// assert_eq!(i24.parse(b"\x00\x01\x00".as_slice()), Ok(Success(256i32, b"".as_slice())));
     /// ```
-    pub fn i24<I: ByteInput>(input: I) -> PResult<core::primitive::i32, I> {
-        u8.array()
-            .map(|[b0, b1, b2]| {
+    pub fn i24<I: ByteInput>(mut input: I) -> PResult<core::primitive::i32, I> {
+        if let Some(bytes) = input.try_as_byte_slice() {
+            if let Some(&[b0, b1, b2]) = bytes.first_chunk() {
+                input.advance_by(3);
                 let s = if b0 < 0x80 { 0 } else { 0xff };
-                core::primitive::i32::from_be_bytes([s, b0, b1, b2])
-            })
-            .parse(input)
+                Ok(Success(
+                    core::primitive::i32::from_be_bytes([s, b0, b1, b2]),
+                    input,
+                ))
+            } else {
+                let rem = input.clone();
+                input.advance_by(bytes.len());
+                Err(Failure(Error::need_more_input(input), rem))
+            }
+        } else {
+            u8.array()
+                .map(|[b0, b1, b2]| {
+                    let s = if b0 < 0x80 { 0 } else { 0xff };
+                    core::primitive::i32::from_be_bytes([s, b0, b1, b2])
+                })
+                .parse(input)
+        }
     }
 
     /// Parser that reads 4 bytes and returns them as a big-endian [`i32`](prim@i32).
@@ -749,46 +1108,102 @@ pub mod be {
     ///
     /// assert_eq!(i32.parse(b"\xff\xff\xff\xff".as_slice()), Ok(Success(-1i32, b"".as_slice())));
     /// ```
-    pub fn i32<I: ByteInput>(input: I) -> PResult<core::primitive::i32, I> {
-        u8.array()
-            .map(core::primitive::i32::from_be_bytes)
-            .parse(input)
+    pub fn i32<I: ByteInput>(mut input: I) -> PResult<core::primitive::i32, I> {
+        if let Some(bytes) = input.try_as_byte_slice() {
+            if let Some(&chunk) = bytes.first_chunk() {
+                input.advance_by(4);
+                Ok(Success(core::primitive::i32::from_be_bytes(chunk), input))
+            } else {
+                let rem = input.clone();
+                input.advance_by(bytes.len());
+                Err(Failure(Error::need_more_input(input), rem))
+            }
+        } else {
+            u8.array()
+                .map(core::primitive::i32::from_be_bytes)
+                .parse(input)
+        }
     }
 
     /// Parser that reads 5 bytes and returns them as a big-endian 40-bit signed integer stored in an [`i64`](prim@i64).
     ///
     /// The value is sign-extended from 40 bits to 64 bits.
-    pub fn i40<I: ByteInput>(input: I) -> PResult<core::primitive::i64, I> {
-        u8.array()
-            .map(|[b0, b1, b2, b3, b4]| {
+    pub fn i40<I: ByteInput>(mut input: I) -> PResult<core::primitive::i64, I> {
+        if let Some(bytes) = input.try_as_byte_slice() {
+            if let Some(&[b0, b1, b2, b3, b4]) = bytes.first_chunk() {
+                input.advance_by(5);
                 let s = if b0 < 0x80 { 0 } else { 0xff };
-                core::primitive::i64::from_be_bytes([s, s, s, b0, b1, b2, b3, b4])
-            })
-            .parse(input)
+                Ok(Success(
+                    core::primitive::i64::from_be_bytes([s, s, s, b0, b1, b2, b3, b4]),
+                    input,
+                ))
+            } else {
+                let rem = input.clone();
+                input.advance_by(bytes.len());
+                Err(Failure(Error::need_more_input(input), rem))
+            }
+        } else {
+            u8.array()
+                .map(|[b0, b1, b2, b3, b4]| {
+                    let s = if b0 < 0x80 { 0 } else { 0xff };
+                    core::primitive::i64::from_be_bytes([s, s, s, b0, b1, b2, b3, b4])
+                })
+                .parse(input)
+        }
     }
 
     /// Parser that reads 6 bytes and returns them as a big-endian 48-bit signed integer stored in an [`i64`](prim@i64).
     ///
     /// The value is sign-extended from 48 bits to 64 bits.
-    pub fn i48<I: ByteInput>(input: I) -> PResult<core::primitive::i64, I> {
-        u8.array()
-            .map(|[b0, b1, b2, b3, b4, b5]| {
+    pub fn i48<I: ByteInput>(mut input: I) -> PResult<core::primitive::i64, I> {
+        if let Some(bytes) = input.try_as_byte_slice() {
+            if let Some(&[b0, b1, b2, b3, b4, b5]) = bytes.first_chunk() {
+                input.advance_by(6);
                 let s = if b0 < 0x80 { 0 } else { 0xff };
-                core::primitive::i64::from_be_bytes([s, s, b0, b1, b2, b3, b4, b5])
-            })
-            .parse(input)
+                Ok(Success(
+                    core::primitive::i64::from_be_bytes([s, s, b0, b1, b2, b3, b4, b5]),
+                    input,
+                ))
+            } else {
+                let rem = input.clone();
+                input.advance_by(bytes.len());
+                Err(Failure(Error::need_more_input(input), rem))
+            }
+        } else {
+            u8.array()
+                .map(|[b0, b1, b2, b3, b4, b5]| {
+                    let s = if b0 < 0x80 { 0 } else { 0xff };
+                    core::primitive::i64::from_be_bytes([s, s, b0, b1, b2, b3, b4, b5])
+                })
+                .parse(input)
+        }
     }
 
     /// Parser that reads 7 bytes and returns them as a big-endian 56-bit signed integer stored in an [`i64`](prim@i64).
     ///
     /// The value is sign-extended from 56 bits to 64 bits.
-    pub fn i56<I: ByteInput>(input: I) -> PResult<core::primitive::i64, I> {
-        u8.array()
-            .map(|[b0, b1, b2, b3, b4, b5, b6]| {
+    pub fn i56<I: ByteInput>(mut input: I) -> PResult<core::primitive::i64, I> {
+        if let Some(bytes) = input.try_as_byte_slice() {
+            if let Some(&[b0, b1, b2, b3, b4, b5, b6]) = bytes.first_chunk() {
+                input.advance_by(7);
                 let s = if b0 < 0x80 { 0 } else { 0xff };
-                core::primitive::i64::from_be_bytes([s, b0, b1, b2, b3, b4, b5, b6])
-            })
-            .parse(input)
+                Ok(Success(
+                    core::primitive::i64::from_be_bytes([s, b0, b1, b2, b3, b4, b5, b6]),
+                    input,
+                ))
+            } else {
+                let rem = input.clone();
+                input.advance_by(bytes.len());
+                Err(Failure(Error::need_more_input(input), rem))
+            }
+        } else {
+            u8.array()
+                .map(|[b0, b1, b2, b3, b4, b5, b6]| {
+                    let s = if b0 < 0x80 { 0 } else { 0xff };
+                    core::primitive::i64::from_be_bytes([s, b0, b1, b2, b3, b4, b5, b6])
+                })
+                .parse(input)
+        }
     }
 
     /// Parser that reads 8 bytes and returns them as a big-endian [`i64`](prim@i64).
@@ -800,105 +1215,222 @@ pub mod be {
     ///
     /// assert_eq!(i64.parse(b"\xff\xff\xff\xff\xff\xff\xff\xff".as_slice()), Ok(Success(-1i64, b"".as_slice())));
     /// ```
-    pub fn i64<I: ByteInput>(input: I) -> PResult<core::primitive::i64, I> {
-        u8.array()
-            .map(core::primitive::i64::from_be_bytes)
-            .parse(input)
+    pub fn i64<I: ByteInput>(mut input: I) -> PResult<core::primitive::i64, I> {
+        if let Some(bytes) = input.try_as_byte_slice() {
+            if let Some(&chunk) = bytes.first_chunk() {
+                input.advance_by(8);
+                Ok(Success(core::primitive::i64::from_be_bytes(chunk), input))
+            } else {
+                let rem = input.clone();
+                input.advance_by(bytes.len());
+                Err(Failure(Error::need_more_input(input), rem))
+            }
+        } else {
+            u8.array()
+                .map(core::primitive::i64::from_be_bytes)
+                .parse(input)
+        }
     }
 
     /// Parser that reads 9 bytes and returns them as a big-endian 72-bit signed integer stored in an [`i128`](prim@i128).
     ///
     /// The value is sign-extended from 72 bits to 128 bits.
-    pub fn i72<I: ByteInput>(input: I) -> PResult<core::primitive::i128, I> {
-        u8.array()
-            .map(|[b0, b1, b2, b3, b4, b5, b6, b7, b8]| {
+    pub fn i72<I: ByteInput>(mut input: I) -> PResult<core::primitive::i128, I> {
+        if let Some(bytes) = input.try_as_byte_slice() {
+            if let Some(&[b0, b1, b2, b3, b4, b5, b6, b7, b8]) = bytes.first_chunk() {
+                input.advance_by(9);
                 let s = if b0 < 0x80 { 0 } else { 0xff };
-                core::primitive::i128::from_be_bytes([
-                    s, s, s, s, s, s, s, b0, b1, b2, b3, b4, b5, b6, b7, b8,
-                ])
-            })
-            .parse(input)
+                Ok(Success(
+                    core::primitive::i128::from_be_bytes([
+                        s, s, s, s, s, s, s, b0, b1, b2, b3, b4, b5, b6, b7, b8,
+                    ]),
+                    input,
+                ))
+            } else {
+                let rem = input.clone();
+                input.advance_by(bytes.len());
+                Err(Failure(Error::need_more_input(input), rem))
+            }
+        } else {
+            u8.array()
+                .map(|[b0, b1, b2, b3, b4, b5, b6, b7, b8]| {
+                    let s = if b0 < 0x80 { 0 } else { 0xff };
+                    core::primitive::i128::from_be_bytes([
+                        s, s, s, s, s, s, s, b0, b1, b2, b3, b4, b5, b6, b7, b8,
+                    ])
+                })
+                .parse(input)
+        }
     }
 
     /// Parser that reads 10 bytes and returns them as a big-endian 80-bit signed integer stored in an [`i128`](prim@i128).
     ///
     /// The value is sign-extended from 80 bits to 128 bits.
-    pub fn i80<I: ByteInput>(input: I) -> PResult<core::primitive::i128, I> {
-        u8.array()
-            .map(|[b0, b1, b2, b3, b4, b5, b6, b7, b8, b9]| {
+    pub fn i80<I: ByteInput>(mut input: I) -> PResult<core::primitive::i128, I> {
+        if let Some(bytes) = input.try_as_byte_slice() {
+            if let Some(&[b0, b1, b2, b3, b4, b5, b6, b7, b8, b9]) = bytes.first_chunk() {
+                input.advance_by(10);
                 let s = if b0 < 0x80 { 0 } else { 0xff };
-                core::primitive::i128::from_be_bytes([
-                    s, s, s, s, s, s, b0, b1, b2, b3, b4, b5, b6, b7, b8, b9,
-                ])
-            })
-            .parse(input)
+                Ok(Success(
+                    core::primitive::i128::from_be_bytes([
+                        s, s, s, s, s, s, b0, b1, b2, b3, b4, b5, b6, b7, b8, b9,
+                    ]),
+                    input,
+                ))
+            } else {
+                let rem = input.clone();
+                input.advance_by(bytes.len());
+                Err(Failure(Error::need_more_input(input), rem))
+            }
+        } else {
+            u8.array()
+                .map(|[b0, b1, b2, b3, b4, b5, b6, b7, b8, b9]| {
+                    let s = if b0 < 0x80 { 0 } else { 0xff };
+                    core::primitive::i128::from_be_bytes([
+                        s, s, s, s, s, s, b0, b1, b2, b3, b4, b5, b6, b7, b8, b9,
+                    ])
+                })
+                .parse(input)
+        }
     }
 
     /// Parser that reads 11 bytes and returns them as a big-endian 88-bit signed integer stored in an [`i128`](prim@i128).
     ///
     /// The value is sign-extended from 88 bits to 128 bits.
-    pub fn i88<I: ByteInput>(input: I) -> PResult<core::primitive::i128, I> {
-        u8.array()
-            .map(|[b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10]| {
+    pub fn i88<I: ByteInput>(mut input: I) -> PResult<core::primitive::i128, I> {
+        if let Some(bytes) = input.try_as_byte_slice() {
+            if let Some(&[b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10]) = bytes.first_chunk() {
+                input.advance_by(11);
                 let s = if b0 < 0x80 { 0 } else { 0xff };
-                core::primitive::i128::from_be_bytes([
-                    s, s, s, s, s, b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10,
-                ])
-            })
-            .parse(input)
+                Ok(Success(
+                    core::primitive::i128::from_be_bytes([
+                        s, s, s, s, s, b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10,
+                    ]),
+                    input,
+                ))
+            } else {
+                let rem = input.clone();
+                input.advance_by(bytes.len());
+                Err(Failure(Error::need_more_input(input), rem))
+            }
+        } else {
+            u8.array()
+                .map(|[b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10]| {
+                    let s = if b0 < 0x80 { 0 } else { 0xff };
+                    core::primitive::i128::from_be_bytes([
+                        s, s, s, s, s, b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10,
+                    ])
+                })
+                .parse(input)
+        }
     }
 
     /// Parser that reads 12 bytes and returns them as a big-endian 96-bit signed integer stored in an [`i128`](prim@i128).
     ///
     /// The value is sign-extended from 96 bits to 128 bits.
-    pub fn i96<I: ByteInput>(input: I) -> PResult<core::primitive::i128, I> {
-        u8.array()
-            .map(|[b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11]| {
+    pub fn i96<I: ByteInput>(mut input: I) -> PResult<core::primitive::i128, I> {
+        if let Some(bytes) = input.try_as_byte_slice() {
+            if let Some(&[b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11]) = bytes.first_chunk() {
+                input.advance_by(12);
                 let s = if b0 < 0x80 { 0 } else { 0xff };
-                core::primitive::i128::from_be_bytes([
-                    s, s, s, s, b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11,
-                ])
-            })
-            .parse(input)
+                Ok(Success(
+                    core::primitive::i128::from_be_bytes([
+                        s, s, s, s, b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11,
+                    ]),
+                    input,
+                ))
+            } else {
+                let rem = input.clone();
+                input.advance_by(bytes.len());
+                Err(Failure(Error::need_more_input(input), rem))
+            }
+        } else {
+            u8.array()
+                .map(|[b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11]| {
+                    let s = if b0 < 0x80 { 0 } else { 0xff };
+                    core::primitive::i128::from_be_bytes([
+                        s, s, s, s, b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11,
+                    ])
+                })
+                .parse(input)
+        }
     }
 
     /// Parser that reads 13 bytes and returns them as a big-endian 104-bit signed integer stored in an [`i128`](prim@i128).
     ///
     /// The value is sign-extended from 104 bits to 128 bits.
-    pub fn i104<I: ByteInput>(input: I) -> PResult<core::primitive::i128, I> {
-        u8.array()
-            .map(|[b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12]| {
+    pub fn i104<I: ByteInput>(mut input: I) -> PResult<core::primitive::i128, I> {
+        if let Some(bytes) = input.try_as_byte_slice() {
+            if let Some(&[b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12]) =
+                bytes.first_chunk()
+            {
+                input.advance_by(13);
                 let s = if b0 < 0x80 { 0 } else { 0xff };
-                core::primitive::i128::from_be_bytes([
-                    s, s, s, b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12,
-                ])
-            })
-            .parse(input)
+                Ok(Success(
+                    core::primitive::i128::from_be_bytes([
+                        s, s, s, b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12,
+                    ]),
+                    input,
+                ))
+            } else {
+                let rem = input.clone();
+                input.advance_by(bytes.len());
+                Err(Failure(Error::need_more_input(input), rem))
+            }
+        } else {
+            u8.array()
+                .map(|[b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12]| {
+                    let s = if b0 < 0x80 { 0 } else { 0xff };
+                    core::primitive::i128::from_be_bytes([
+                        s, s, s, b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12,
+                    ])
+                })
+                .parse(input)
+        }
     }
 
     /// Parser that reads 14 bytes and returns them as a big-endian 112-bit signed integer stored in an [`i128`](prim@i128).
     ///
     /// The value is sign-extended from 112 bits to 128 bits.
-    pub fn i112<I: ByteInput>(input: I) -> PResult<core::primitive::i128, I> {
-        u8.array()
-            .map(
-                |[b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13]| {
-                    let s = if b0 < 0x80 { 0 } else { 0xff };
+    pub fn i112<I: ByteInput>(mut input: I) -> PResult<core::primitive::i128, I> {
+        if let Some(bytes) = input.try_as_byte_slice() {
+            if let Some(&[b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13]) =
+                bytes.first_chunk()
+            {
+                input.advance_by(14);
+                let s = if b0 < 0x80 { 0 } else { 0xff };
+                Ok(Success(
                     core::primitive::i128::from_be_bytes([
                         s, s, b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13,
-                    ])
-                },
-            )
-            .parse(input)
+                    ]),
+                    input,
+                ))
+            } else {
+                let rem = input.clone();
+                input.advance_by(bytes.len());
+                Err(Failure(Error::need_more_input(input), rem))
+            }
+        } else {
+            u8.array()
+                .map(
+                    |[b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13]| {
+                        let s = if b0 < 0x80 { 0 } else { 0xff };
+                        core::primitive::i128::from_be_bytes([
+                            s, s, b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13,
+                        ])
+                    },
+                )
+                .parse(input)
+        }
     }
 
     /// Parser that reads 15 bytes and returns them as a big-endian 120-bit signed integer stored in an [`i128`](prim@i128).
     ///
     /// The value is sign-extended from 120 bits to 128 bits.
-    pub fn i120<I: ByteInput>(input: I) -> PResult<core::primitive::i128, I> {
-        u8.array()
-            .map(
-                |[
+    pub fn i120<I: ByteInput>(mut input: I) -> PResult<core::primitive::i128, I> {
+        if let Some(bytes) = input.try_as_byte_slice() {
+            if let Some(
+                &[
                     b0,
                     b1,
                     b2,
@@ -914,14 +1446,50 @@ pub mod be {
                     b12,
                     b13,
                     b14,
-                ]| {
-                    let s = if b0 < 0x80 { 0 } else { 0xff };
+                ],
+            ) = bytes.first_chunk()
+            {
+                input.advance_by(15);
+                let s = if b0 < 0x80 { 0 } else { 0xff };
+                Ok(Success(
                     core::primitive::i128::from_be_bytes([
                         s, b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13, b14,
-                    ])
-                },
-            )
-            .parse(input)
+                    ]),
+                    input,
+                ))
+            } else {
+                let rem = input.clone();
+                input.advance_by(bytes.len());
+                Err(Failure(Error::need_more_input(input), rem))
+            }
+        } else {
+            u8.array()
+                .map(
+                    |[
+                        b0,
+                        b1,
+                        b2,
+                        b3,
+                        b4,
+                        b5,
+                        b6,
+                        b7,
+                        b8,
+                        b9,
+                        b10,
+                        b11,
+                        b12,
+                        b13,
+                        b14,
+                    ]| {
+                        let s = if b0 < 0x80 { 0 } else { 0xff };
+                        core::primitive::i128::from_be_bytes([
+                            s, b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13, b14,
+                        ])
+                    },
+                )
+                .parse(input)
+        }
     }
 
     /// Parser that reads 16 bytes and returns them as a big-endian [`i128`](prim@i128).
@@ -933,10 +1501,47 @@ pub mod be {
     ///
     /// assert_eq!(i128.parse(b"\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff".as_slice()), Ok(Success(-1i128, b"".as_slice())));
     /// ```
-    pub fn i128<I: ByteInput>(input: I) -> PResult<core::primitive::i128, I> {
-        u8.array()
-            .map(core::primitive::i128::from_be_bytes)
-            .parse(input)
+    pub fn i128<I: ByteInput>(mut input: I) -> PResult<core::primitive::i128, I> {
+        if let Some(bytes) = input.try_as_byte_slice() {
+            if let Some(&chunk) = bytes.first_chunk() {
+                input.advance_by(16);
+                Ok(Success(core::primitive::i128::from_be_bytes(chunk), input))
+            } else {
+                let rem = input.clone();
+                input.advance_by(bytes.len());
+                Err(Failure(Error::need_more_input(input), rem))
+            }
+        } else {
+            u8.array()
+                .map(core::primitive::i128::from_be_bytes)
+                .parse(input)
+        }
+    }
+
+    /// Parser that reads 2 bytes and returns them as a big-endian [`f16`](half::f16).
+    ///
+    /// # Example
+    /// ```
+    /// use parsly::prelude::*;
+    /// use parsly::bytes::{PResult, be::f16};
+    ///
+    /// assert_eq!(f16.parse(b"\x3c\x00".as_slice()), Ok(Success(half::f16::from_bits(0x3c00), b"".as_slice())));
+    /// ```
+    pub fn f16<I: ByteInput>(input: I) -> PResult<half::f16, I> {
+        u16.map(half::f16::from_bits).parse(input)
+    }
+
+    /// Parser that reads 2 bytes and returns them as a big-endian [`bf16`](half::bf16).
+    ///
+    /// # Example
+    /// ```
+    /// use parsly::prelude::*;
+    /// use parsly::bytes::{PResult, be::bf16};
+    ///
+    /// assert_eq!(bf16.parse(b"\x3f\x80".as_slice()), Ok(Success(half::bf16::from_bits(0x3f80), b"".as_slice())));
+    /// ```
+    pub fn bf16<I: ByteInput>(input: I) -> PResult<half::bf16, I> {
+        u16.map(half::bf16::from_bits).parse(input)
     }
 
     /// Parser that reads 4 bytes and returns them as a big-endian IEEE 754 single-precision [`f32`](prim@f32).
@@ -949,9 +1554,7 @@ pub mod be {
     /// assert_eq!(f32.parse(b"\x3f\x80\x00\x00".as_slice()), Ok(Success(1.0f32, b"".as_slice())));
     /// ```
     pub fn f32<I: ByteInput>(input: I) -> PResult<core::primitive::f32, I> {
-        u8.array()
-            .map(core::primitive::f32::from_be_bytes)
-            .parse(input)
+        u32.map(f32::from_bits).parse(input)
     }
 
     /// Parser that reads 8 bytes and returns them as a big-endian IEEE 754 double-precision [`f64`](prim@f64).
@@ -964,9 +1567,7 @@ pub mod be {
     /// assert_eq!(f64.parse(b"\x3f\xf0\x00\x00\x00\x00\x00\x00".as_slice()), Ok(Success(1.0f64, b"".as_slice())));
     /// ```
     pub fn f64<I: ByteInput>(input: I) -> PResult<core::primitive::f64, I> {
-        u8.array()
-            .map(core::primitive::f64::from_be_bytes)
-            .parse(input)
+        u64.map(f64::from_bits).parse(input)
     }
 }
 
@@ -1066,10 +1667,21 @@ pub mod le {
     ///
     /// assert_eq!(u16.parse(b"\x02\x01".as_slice()), Ok(Success(0x0102u16, b"".as_slice())));
     /// ```
-    pub fn u16<I: ByteInput>(input: I) -> PResult<core::primitive::u16, I> {
-        u8.array()
-            .map(core::primitive::u16::from_le_bytes)
-            .parse(input)
+    pub fn u16<I: ByteInput>(mut input: I) -> PResult<core::primitive::u16, I> {
+        if let Some(bytes) = input.try_as_byte_slice() {
+            if let Some(&chunk) = bytes.first_chunk() {
+                input.advance_by(2);
+                Ok(Success(core::primitive::u16::from_le_bytes(chunk), input))
+            } else {
+                let rem = input.clone();
+                input.advance_by(bytes.len());
+                Err(Failure(Error::need_more_input(input), rem))
+            }
+        } else {
+            u8.array()
+                .map(core::primitive::u16::from_le_bytes)
+                .parse(input)
+        }
     }
 
     /// Parser that reads 3 bytes and returns them as a little-endian 24-bit unsigned integer stored in a [`u32`](prim@u32).
@@ -1081,10 +1693,24 @@ pub mod le {
     ///
     /// assert_eq!(u24.parse(b"\x03\x02\x01".as_slice()), Ok(Success(0x010203u32, b"".as_slice())));
     /// ```
-    pub fn u24<I: ByteInput>(input: I) -> PResult<core::primitive::u32, I> {
-        u8.array()
-            .map(|[b0, b1, b2]| core::primitive::u32::from_le_bytes([b0, b1, b2, 0]))
-            .parse(input)
+    pub fn u24<I: ByteInput>(mut input: I) -> PResult<core::primitive::u32, I> {
+        if let Some(bytes) = input.try_as_byte_slice() {
+            if let Some(&[b0, b1, b2]) = bytes.first_chunk() {
+                input.advance_by(3);
+                Ok(Success(
+                    core::primitive::u32::from_le_bytes([b0, b1, b2, 0]),
+                    input,
+                ))
+            } else {
+                let rem = input.clone();
+                input.advance_by(bytes.len());
+                Err(Failure(Error::need_more_input(input), rem))
+            }
+        } else {
+            u8.array()
+                .map(|[b0, b1, b2]| core::primitive::u32::from_le_bytes([b0, b1, b2, 0]))
+                .parse(input)
+        }
     }
 
     /// Parser that reads 4 bytes and returns them as a little-endian [`u32`](prim@u32).
@@ -1096,10 +1722,21 @@ pub mod le {
     ///
     /// assert_eq!(u32.parse(b"\x04\x03\x02\x01".as_slice()), Ok(Success(0x01020304u32, b"".as_slice())));
     /// ```
-    pub fn u32<I: ByteInput>(input: I) -> PResult<core::primitive::u32, I> {
-        u8.array()
-            .map(core::primitive::u32::from_le_bytes)
-            .parse(input)
+    pub fn u32<I: ByteInput>(mut input: I) -> PResult<core::primitive::u32, I> {
+        if let Some(bytes) = input.try_as_byte_slice() {
+            if let Some(&chunk) = bytes.first_chunk() {
+                input.advance_by(4);
+                Ok(Success(core::primitive::u32::from_le_bytes(chunk), input))
+            } else {
+                let rem = input.clone();
+                input.advance_by(bytes.len());
+                Err(Failure(Error::need_more_input(input), rem))
+            }
+        } else {
+            u8.array()
+                .map(core::primitive::u32::from_le_bytes)
+                .parse(input)
+        }
     }
 
     /// Parser that reads 5 bytes and returns them as a little-endian 40-bit unsigned integer stored in a [`u64`](prim@u64).
@@ -1111,30 +1748,72 @@ pub mod le {
     ///
     /// assert_eq!(u40.parse(b"\x05\x04\x03\x02\x01".as_slice()), Ok(Success(0x0102030405u64, b"".as_slice())));
     /// ```
-    pub fn u40<I: ByteInput>(input: I) -> PResult<core::primitive::u64, I> {
-        u8.array()
-            .map(|[b0, b1, b2, b3, b4]| {
-                core::primitive::u64::from_le_bytes([b0, b1, b2, b3, b4, 0, 0, 0])
-            })
-            .parse(input)
+    pub fn u40<I: ByteInput>(mut input: I) -> PResult<core::primitive::u64, I> {
+        if let Some(bytes) = input.try_as_byte_slice() {
+            if let Some(&[b0, b1, b2, b3, b4]) = bytes.first_chunk() {
+                input.advance_by(5);
+                Ok(Success(
+                    core::primitive::u64::from_le_bytes([b0, b1, b2, b3, b4, 0, 0, 0]),
+                    input,
+                ))
+            } else {
+                let rem = input.clone();
+                input.advance_by(bytes.len());
+                Err(Failure(Error::need_more_input(input), rem))
+            }
+        } else {
+            u8.array()
+                .map(|[b0, b1, b2, b3, b4]| {
+                    core::primitive::u64::from_le_bytes([b0, b1, b2, b3, b4, 0, 0, 0])
+                })
+                .parse(input)
+        }
     }
 
     /// Parser that reads 6 bytes and returns them as a little-endian 48-bit unsigned integer stored in a [`u64`](prim@u64).
-    pub fn u48<I: ByteInput>(input: I) -> PResult<core::primitive::u64, I> {
-        u8.array()
-            .map(|[b0, b1, b2, b3, b4, b5]| {
-                core::primitive::u64::from_le_bytes([b0, b1, b2, b3, b4, b5, 0, 0])
-            })
-            .parse(input)
+    pub fn u48<I: ByteInput>(mut input: I) -> PResult<core::primitive::u64, I> {
+        if let Some(bytes) = input.try_as_byte_slice() {
+            if let Some(&[b0, b1, b2, b3, b4, b5]) = bytes.first_chunk() {
+                input.advance_by(6);
+                Ok(Success(
+                    core::primitive::u64::from_le_bytes([b0, b1, b2, b3, b4, b5, 0, 0]),
+                    input,
+                ))
+            } else {
+                let rem = input.clone();
+                input.advance_by(bytes.len());
+                Err(Failure(Error::need_more_input(input), rem))
+            }
+        } else {
+            u8.array()
+                .map(|[b0, b1, b2, b3, b4, b5]| {
+                    core::primitive::u64::from_le_bytes([b0, b1, b2, b3, b4, b5, 0, 0])
+                })
+                .parse(input)
+        }
     }
 
     /// Parser that reads 7 bytes and returns them as a little-endian 56-bit unsigned integer stored in a [`u64`](prim@u64).
-    pub fn u56<I: ByteInput>(input: I) -> PResult<core::primitive::u64, I> {
-        u8.array()
-            .map(|[b0, b1, b2, b3, b4, b5, b6]| {
-                core::primitive::u64::from_le_bytes([b0, b1, b2, b3, b4, b5, b6, 0])
-            })
-            .parse(input)
+    pub fn u56<I: ByteInput>(mut input: I) -> PResult<core::primitive::u64, I> {
+        if let Some(bytes) = input.try_as_byte_slice() {
+            if let Some(&[b0, b1, b2, b3, b4, b5, b6]) = bytes.first_chunk() {
+                input.advance_by(7);
+                Ok(Success(
+                    core::primitive::u64::from_le_bytes([b0, b1, b2, b3, b4, b5, b6, 0]),
+                    input,
+                ))
+            } else {
+                let rem = input.clone();
+                input.advance_by(bytes.len());
+                Err(Failure(Error::need_more_input(input), rem))
+            }
+        } else {
+            u8.array()
+                .map(|[b0, b1, b2, b3, b4, b5, b6]| {
+                    core::primitive::u64::from_le_bytes([b0, b1, b2, b3, b4, b5, b6, 0])
+                })
+                .parse(input)
+        }
     }
 
     /// Parser that reads 8 bytes and returns them as a little-endian [`u64`](prim@u64).
@@ -1146,85 +1825,196 @@ pub mod le {
     ///
     /// assert_eq!(u64.parse(b"\x01\x00\x00\x00\x00\x00\x00\x00".as_slice()), Ok(Success(1u64, b"".as_slice())));
     /// ```
-    pub fn u64<I: ByteInput>(input: I) -> PResult<core::primitive::u64, I> {
-        u8.array()
-            .map(core::primitive::u64::from_le_bytes)
-            .parse(input)
+    pub fn u64<I: ByteInput>(mut input: I) -> PResult<core::primitive::u64, I> {
+        if let Some(bytes) = input.try_as_byte_slice() {
+            if let Some(&chunk) = bytes.first_chunk() {
+                input.advance_by(8);
+                Ok(Success(core::primitive::u64::from_le_bytes(chunk), input))
+            } else {
+                let rem = input.clone();
+                input.advance_by(bytes.len());
+                Err(Failure(Error::need_more_input(input), rem))
+            }
+        } else {
+            u8.array()
+                .map(core::primitive::u64::from_le_bytes)
+                .parse(input)
+        }
     }
 
     /// Parser that reads 9 bytes and returns them as a little-endian 72-bit unsigned integer stored in a [`u128`](prim@u128).
-    pub fn u72<I: ByteInput>(input: I) -> PResult<core::primitive::u128, I> {
-        u8.array()
-            .map(|[b0, b1, b2, b3, b4, b5, b6, b7, b8]| {
-                core::primitive::u128::from_le_bytes([
-                    b0, b1, b2, b3, b4, b5, b6, b7, b8, 0, 0, 0, 0, 0, 0, 0,
-                ])
-            })
-            .parse(input)
+    pub fn u72<I: ByteInput>(mut input: I) -> PResult<core::primitive::u128, I> {
+        if let Some(bytes) = input.try_as_byte_slice() {
+            if let Some(&[b0, b1, b2, b3, b4, b5, b6, b7, b8]) = bytes.first_chunk() {
+                input.advance_by(9);
+                Ok(Success(
+                    core::primitive::u128::from_le_bytes([
+                        b0, b1, b2, b3, b4, b5, b6, b7, b8, 0, 0, 0, 0, 0, 0, 0,
+                    ]),
+                    input,
+                ))
+            } else {
+                let rem = input.clone();
+                input.advance_by(bytes.len());
+                Err(Failure(Error::need_more_input(input), rem))
+            }
+        } else {
+            u8.array()
+                .map(|[b0, b1, b2, b3, b4, b5, b6, b7, b8]| {
+                    core::primitive::u128::from_le_bytes([
+                        b0, b1, b2, b3, b4, b5, b6, b7, b8, 0, 0, 0, 0, 0, 0, 0,
+                    ])
+                })
+                .parse(input)
+        }
     }
 
     /// Parser that reads 10 bytes and returns them as a little-endian 80-bit unsigned integer stored in a [`u128`](prim@u128).
-    pub fn u80<I: ByteInput>(input: I) -> PResult<core::primitive::u128, I> {
-        u8.array()
-            .map(|[b0, b1, b2, b3, b4, b5, b6, b7, b8, b9]| {
-                core::primitive::u128::from_le_bytes([
-                    b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, 0, 0, 0, 0, 0, 0,
-                ])
-            })
-            .parse(input)
+    pub fn u80<I: ByteInput>(mut input: I) -> PResult<core::primitive::u128, I> {
+        if let Some(bytes) = input.try_as_byte_slice() {
+            if let Some(&[b0, b1, b2, b3, b4, b5, b6, b7, b8, b9]) = bytes.first_chunk() {
+                input.advance_by(10);
+                Ok(Success(
+                    core::primitive::u128::from_le_bytes([
+                        b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, 0, 0, 0, 0, 0, 0,
+                    ]),
+                    input,
+                ))
+            } else {
+                let rem = input.clone();
+                input.advance_by(bytes.len());
+                Err(Failure(Error::need_more_input(input), rem))
+            }
+        } else {
+            u8.array()
+                .map(|[b0, b1, b2, b3, b4, b5, b6, b7, b8, b9]| {
+                    core::primitive::u128::from_le_bytes([
+                        b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, 0, 0, 0, 0, 0, 0,
+                    ])
+                })
+                .parse(input)
+        }
     }
 
     /// Parser that reads 11 bytes and returns them as a little-endian 88-bit unsigned integer stored in a [`u128`](prim@u128).
-    pub fn u88<I: ByteInput>(input: I) -> PResult<core::primitive::u128, I> {
-        u8.array()
-            .map(|[b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10]| {
-                core::primitive::u128::from_le_bytes([
-                    b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, 0, 0, 0, 0, 0,
-                ])
-            })
-            .parse(input)
+    pub fn u88<I: ByteInput>(mut input: I) -> PResult<core::primitive::u128, I> {
+        if let Some(bytes) = input.try_as_byte_slice() {
+            if let Some(&[b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10]) = bytes.first_chunk() {
+                input.advance_by(11);
+                Ok(Success(
+                    core::primitive::u128::from_le_bytes([
+                        b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, 0, 0, 0, 0, 0,
+                    ]),
+                    input,
+                ))
+            } else {
+                let rem = input.clone();
+                input.advance_by(bytes.len());
+                Err(Failure(Error::need_more_input(input), rem))
+            }
+        } else {
+            u8.array()
+                .map(|[b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10]| {
+                    core::primitive::u128::from_le_bytes([
+                        b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, 0, 0, 0, 0, 0,
+                    ])
+                })
+                .parse(input)
+        }
     }
 
     /// Parser that reads 12 bytes and returns them as a little-endian 96-bit unsigned integer stored in a [`u128`](prim@u128).
-    pub fn u96<I: ByteInput>(input: I) -> PResult<core::primitive::u128, I> {
-        u8.array()
-            .map(|[b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11]| {
-                core::primitive::u128::from_le_bytes([
-                    b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, 0, 0, 0, 0,
-                ])
-            })
-            .parse(input)
+    pub fn u96<I: ByteInput>(mut input: I) -> PResult<core::primitive::u128, I> {
+        if let Some(bytes) = input.try_as_byte_slice() {
+            if let Some(&[b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11]) = bytes.first_chunk() {
+                input.advance_by(12);
+                Ok(Success(
+                    core::primitive::u128::from_le_bytes([
+                        b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, 0, 0, 0, 0,
+                    ]),
+                    input,
+                ))
+            } else {
+                let rem = input.clone();
+                input.advance_by(bytes.len());
+                Err(Failure(Error::need_more_input(input), rem))
+            }
+        } else {
+            u8.array()
+                .map(|[b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11]| {
+                    core::primitive::u128::from_le_bytes([
+                        b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, 0, 0, 0, 0,
+                    ])
+                })
+                .parse(input)
+        }
     }
 
     /// Parser that reads 13 bytes and returns them as a little-endian 104-bit unsigned integer stored in a [`u128`](prim@u128).
-    pub fn u104<I: ByteInput>(input: I) -> PResult<core::primitive::u128, I> {
-        u8.array()
-            .map(|[b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12]| {
-                core::primitive::u128::from_le_bytes([
-                    b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, 0, 0, 0,
-                ])
-            })
-            .parse(input)
+    pub fn u104<I: ByteInput>(mut input: I) -> PResult<core::primitive::u128, I> {
+        if let Some(bytes) = input.try_as_byte_slice() {
+            if let Some(&[b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12]) =
+                bytes.first_chunk()
+            {
+                input.advance_by(13);
+                Ok(Success(
+                    core::primitive::u128::from_le_bytes([
+                        b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, 0, 0, 0,
+                    ]),
+                    input,
+                ))
+            } else {
+                let rem = input.clone();
+                input.advance_by(bytes.len());
+                Err(Failure(Error::need_more_input(input), rem))
+            }
+        } else {
+            u8.array()
+                .map(|[b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12]| {
+                    core::primitive::u128::from_le_bytes([
+                        b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, 0, 0, 0,
+                    ])
+                })
+                .parse(input)
+        }
     }
 
     /// Parser that reads 14 bytes and returns them as a little-endian 112-bit unsigned integer stored in a [`u128`](prim@u128).
-    pub fn u112<I: ByteInput>(input: I) -> PResult<core::primitive::u128, I> {
-        u8.array()
-            .map(
-                |[b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13]| {
+    pub fn u112<I: ByteInput>(mut input: I) -> PResult<core::primitive::u128, I> {
+        if let Some(bytes) = input.try_as_byte_slice() {
+            if let Some(&[b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13]) =
+                bytes.first_chunk()
+            {
+                input.advance_by(14);
+                Ok(Success(
                     core::primitive::u128::from_le_bytes([
                         b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13, 0, 0,
-                    ])
-                },
-            )
-            .parse(input)
+                    ]),
+                    input,
+                ))
+            } else {
+                let rem = input.clone();
+                input.advance_by(bytes.len());
+                Err(Failure(Error::need_more_input(input), rem))
+            }
+        } else {
+            u8.array()
+                .map(
+                    |[b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13]| {
+                        core::primitive::u128::from_le_bytes([
+                            b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13, 0, 0,
+                        ])
+                    },
+                )
+                .parse(input)
+        }
     }
 
     /// Parser that reads 15 bytes and returns them as a little-endian 120-bit unsigned integer stored in a [`u128`](prim@u128).
-    pub fn u120<I: ByteInput>(input: I) -> PResult<core::primitive::u128, I> {
-        u8.array()
-            .map(
-                |[
+    pub fn u120<I: ByteInput>(mut input: I) -> PResult<core::primitive::u128, I> {
+        if let Some(bytes) = input.try_as_byte_slice() {
+            if let Some(
+                &[
                     b0,
                     b1,
                     b2,
@@ -1240,13 +2030,48 @@ pub mod le {
                     b12,
                     b13,
                     b14,
-                ]| {
+                ],
+            ) = bytes.first_chunk()
+            {
+                input.advance_by(15);
+                Ok(Success(
                     core::primitive::u128::from_le_bytes([
                         b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13, b14, 0,
-                    ])
-                },
-            )
-            .parse(input)
+                    ]),
+                    input,
+                ))
+            } else {
+                let rem = input.clone();
+                input.advance_by(bytes.len());
+                Err(Failure(Error::need_more_input(input), rem))
+            }
+        } else {
+            u8.array()
+                .map(
+                    |[
+                        b0,
+                        b1,
+                        b2,
+                        b3,
+                        b4,
+                        b5,
+                        b6,
+                        b7,
+                        b8,
+                        b9,
+                        b10,
+                        b11,
+                        b12,
+                        b13,
+                        b14,
+                    ]| {
+                        core::primitive::u128::from_le_bytes([
+                            b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13, b14, 0,
+                        ])
+                    },
+                )
+                .parse(input)
+        }
     }
 
     /// Parser that reads 16 bytes and returns them as a little-endian [`u128`](prim@u128).
@@ -1258,10 +2083,21 @@ pub mod le {
     ///
     /// assert_eq!(u128.parse(b"\x01\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00".as_slice()), Ok(Success(1u128, b"".as_slice())));
     /// ```
-    pub fn u128<I: ByteInput>(input: I) -> PResult<core::primitive::u128, I> {
-        u8.array()
-            .map(core::primitive::u128::from_le_bytes)
-            .parse(input)
+    pub fn u128<I: ByteInput>(mut input: I) -> PResult<core::primitive::u128, I> {
+        if let Some(bytes) = input.try_as_byte_slice() {
+            if let Some(&chunk) = bytes.first_chunk() {
+                input.advance_by(16);
+                Ok(Success(core::primitive::u128::from_le_bytes(chunk), input))
+            } else {
+                let rem = input.clone();
+                input.advance_by(bytes.len());
+                Err(Failure(Error::need_more_input(input), rem))
+            }
+        } else {
+            u8.array()
+                .map(core::primitive::u128::from_le_bytes)
+                .parse(input)
+        }
     }
 
     /// Parser that reads 2 bytes and returns them as a little-endian [`i16`](prim@i16).
@@ -1273,10 +2109,21 @@ pub mod le {
     ///
     /// assert_eq!(i16.parse(b"\xfe\xff".as_slice()), Ok(Success(-2i16, b"".as_slice())));
     /// ```
-    pub fn i16<I: ByteInput>(input: I) -> PResult<core::primitive::i16, I> {
-        u8.array()
-            .map(core::primitive::i16::from_le_bytes)
-            .parse(input)
+    pub fn i16<I: ByteInput>(mut input: I) -> PResult<core::primitive::i16, I> {
+        if let Some(bytes) = input.try_as_byte_slice() {
+            if let Some(&chunk) = bytes.first_chunk() {
+                input.advance_by(2);
+                Ok(Success(core::primitive::i16::from_le_bytes(chunk), input))
+            } else {
+                let rem = input.clone();
+                input.advance_by(bytes.len());
+                Err(Failure(Error::need_more_input(input), rem))
+            }
+        } else {
+            u8.array()
+                .map(core::primitive::i16::from_le_bytes)
+                .parse(input)
+        }
     }
 
     /// Parser that reads 3 bytes and returns them as a little-endian 24-bit signed integer stored in an [`i32`](prim@i32).
@@ -1291,13 +2138,28 @@ pub mod le {
     /// assert_eq!(i24.parse(b"\xff\xff\xff".as_slice()), Ok(Success(-1i32, b"".as_slice())));
     /// assert_eq!(i24.parse(b"\x00\x01\x00".as_slice()), Ok(Success(256i32, b"".as_slice())));
     /// ```
-    pub fn i24<I: ByteInput>(input: I) -> PResult<core::primitive::i32, I> {
-        u8.array()
-            .map(|[b0, b1, b2]| {
+    pub fn i24<I: ByteInput>(mut input: I) -> PResult<core::primitive::i32, I> {
+        if let Some(bytes) = input.try_as_byte_slice() {
+            if let Some(&[b0, b1, b2]) = bytes.first_chunk() {
+                input.advance_by(3);
                 let s = if b2 < 0x80 { 0 } else { 0xff };
-                core::primitive::i32::from_le_bytes([b0, b1, b2, s])
-            })
-            .parse(input)
+                Ok(Success(
+                    core::primitive::i32::from_le_bytes([b0, b1, b2, s]),
+                    input,
+                ))
+            } else {
+                let rem = input.clone();
+                input.advance_by(bytes.len());
+                Err(Failure(Error::need_more_input(input), rem))
+            }
+        } else {
+            u8.array()
+                .map(|[b0, b1, b2]| {
+                    let s = if b2 < 0x80 { 0 } else { 0xff };
+                    core::primitive::i32::from_le_bytes([b0, b1, b2, s])
+                })
+                .parse(input)
+        }
     }
 
     /// Parser that reads 4 bytes and returns them as a little-endian [`i32`](prim@i32).
@@ -1309,46 +2171,102 @@ pub mod le {
     ///
     /// assert_eq!(i32.parse(b"\xff\xff\xff\xff".as_slice()), Ok(Success(-1i32, b"".as_slice())));
     /// ```
-    pub fn i32<I: ByteInput>(input: I) -> PResult<core::primitive::i32, I> {
-        u8.array()
-            .map(core::primitive::i32::from_le_bytes)
-            .parse(input)
+    pub fn i32<I: ByteInput>(mut input: I) -> PResult<core::primitive::i32, I> {
+        if let Some(bytes) = input.try_as_byte_slice() {
+            if let Some(&chunk) = bytes.first_chunk() {
+                input.advance_by(4);
+                Ok(Success(core::primitive::i32::from_le_bytes(chunk), input))
+            } else {
+                let rem = input.clone();
+                input.advance_by(bytes.len());
+                Err(Failure(Error::need_more_input(input), rem))
+            }
+        } else {
+            u8.array()
+                .map(core::primitive::i32::from_le_bytes)
+                .parse(input)
+        }
     }
 
     /// Parser that reads 5 bytes and returns them as a little-endian 40-bit signed integer stored in an [`i64`](prim@i64).
     ///
     /// The value is sign-extended from 40 bits to 64 bits.
-    pub fn i40<I: ByteInput>(input: I) -> PResult<core::primitive::i64, I> {
-        u8.array()
-            .map(|[b0, b1, b2, b3, b4]| {
+    pub fn i40<I: ByteInput>(mut input: I) -> PResult<core::primitive::i64, I> {
+        if let Some(bytes) = input.try_as_byte_slice() {
+            if let Some(&[b0, b1, b2, b3, b4]) = bytes.first_chunk() {
+                input.advance_by(5);
                 let s = if b4 < 0x80 { 0 } else { 0xff };
-                core::primitive::i64::from_le_bytes([b0, b1, b2, b3, b4, s, s, s])
-            })
-            .parse(input)
+                Ok(Success(
+                    core::primitive::i64::from_le_bytes([b0, b1, b2, b3, b4, s, s, s]),
+                    input,
+                ))
+            } else {
+                let rem = input.clone();
+                input.advance_by(bytes.len());
+                Err(Failure(Error::need_more_input(input), rem))
+            }
+        } else {
+            u8.array()
+                .map(|[b0, b1, b2, b3, b4]| {
+                    let s = if b4 < 0x80 { 0 } else { 0xff };
+                    core::primitive::i64::from_le_bytes([b0, b1, b2, b3, b4, s, s, s])
+                })
+                .parse(input)
+        }
     }
 
     /// Parser that reads 6 bytes and returns them as a little-endian 48-bit signed integer stored in an [`i64`](prim@i64).
     ///
     /// The value is sign-extended from 48 bits to 64 bits.
-    pub fn i48<I: ByteInput>(input: I) -> PResult<core::primitive::i64, I> {
-        u8.array()
-            .map(|[b0, b1, b2, b3, b4, b5]| {
+    pub fn i48<I: ByteInput>(mut input: I) -> PResult<core::primitive::i64, I> {
+        if let Some(bytes) = input.try_as_byte_slice() {
+            if let Some(&[b0, b1, b2, b3, b4, b5]) = bytes.first_chunk() {
+                input.advance_by(6);
                 let s = if b5 < 0x80 { 0 } else { 0xff };
-                core::primitive::i64::from_le_bytes([b0, b1, b2, b3, b4, b5, s, s])
-            })
-            .parse(input)
+                Ok(Success(
+                    core::primitive::i64::from_le_bytes([b0, b1, b2, b3, b4, b5, s, s]),
+                    input,
+                ))
+            } else {
+                let rem = input.clone();
+                input.advance_by(bytes.len());
+                Err(Failure(Error::need_more_input(input), rem))
+            }
+        } else {
+            u8.array()
+                .map(|[b0, b1, b2, b3, b4, b5]| {
+                    let s = if b5 < 0x80 { 0 } else { 0xff };
+                    core::primitive::i64::from_le_bytes([b0, b1, b2, b3, b4, b5, s, s])
+                })
+                .parse(input)
+        }
     }
 
     /// Parser that reads 7 bytes and returns them as a little-endian 56-bit signed integer stored in an [`i64`](prim@i64).
     ///
     /// The value is sign-extended from 56 bits to 64 bits.
-    pub fn i56<I: ByteInput>(input: I) -> PResult<core::primitive::i64, I> {
-        u8.array()
-            .map(|[b0, b1, b2, b3, b4, b5, b6]| {
+    pub fn i56<I: ByteInput>(mut input: I) -> PResult<core::primitive::i64, I> {
+        if let Some(bytes) = input.try_as_byte_slice() {
+            if let Some(&[b0, b1, b2, b3, b4, b5, b6]) = bytes.first_chunk() {
+                input.advance_by(7);
                 let s = if b6 < 0x80 { 0 } else { 0xff };
-                core::primitive::i64::from_le_bytes([b0, b1, b2, b3, b4, b5, b6, s])
-            })
-            .parse(input)
+                Ok(Success(
+                    core::primitive::i64::from_le_bytes([b0, b1, b2, b3, b4, b5, b6, s]),
+                    input,
+                ))
+            } else {
+                let rem = input.clone();
+                input.advance_by(bytes.len());
+                Err(Failure(Error::need_more_input(input), rem))
+            }
+        } else {
+            u8.array()
+                .map(|[b0, b1, b2, b3, b4, b5, b6]| {
+                    let s = if b6 < 0x80 { 0 } else { 0xff };
+                    core::primitive::i64::from_le_bytes([b0, b1, b2, b3, b4, b5, b6, s])
+                })
+                .parse(input)
+        }
     }
 
     /// Parser that reads 8 bytes and returns them as a little-endian [`i64`](prim@i64).
@@ -1360,105 +2278,222 @@ pub mod le {
     ///
     /// assert_eq!(i64.parse(b"\xff\xff\xff\xff\xff\xff\xff\xff".as_slice()), Ok(Success(-1i64, b"".as_slice())));
     /// ```
-    pub fn i64<I: ByteInput>(input: I) -> PResult<core::primitive::i64, I> {
-        u8.array()
-            .map(core::primitive::i64::from_le_bytes)
-            .parse(input)
+    pub fn i64<I: ByteInput>(mut input: I) -> PResult<core::primitive::i64, I> {
+        if let Some(bytes) = input.try_as_byte_slice() {
+            if let Some(&chunk) = bytes.first_chunk() {
+                input.advance_by(8);
+                Ok(Success(core::primitive::i64::from_le_bytes(chunk), input))
+            } else {
+                let rem = input.clone();
+                input.advance_by(bytes.len());
+                Err(Failure(Error::need_more_input(input), rem))
+            }
+        } else {
+            u8.array()
+                .map(core::primitive::i64::from_le_bytes)
+                .parse(input)
+        }
     }
 
     /// Parser that reads 9 bytes and returns them as a little-endian 72-bit signed integer stored in an [`i128`](prim@i128).
     ///
     /// The value is sign-extended from 72 bits to 128 bits.
-    pub fn i72<I: ByteInput>(input: I) -> PResult<core::primitive::i128, I> {
-        u8.array()
-            .map(|[b0, b1, b2, b3, b4, b5, b6, b7, b8]| {
+    pub fn i72<I: ByteInput>(mut input: I) -> PResult<core::primitive::i128, I> {
+        if let Some(bytes) = input.try_as_byte_slice() {
+            if let Some(&[b0, b1, b2, b3, b4, b5, b6, b7, b8]) = bytes.first_chunk() {
+                input.advance_by(9);
                 let s = if b8 < 0x80 { 0 } else { 0xff };
-                core::primitive::i128::from_le_bytes([
-                    b0, b1, b2, b3, b4, b5, b6, b7, b8, s, s, s, s, s, s, s,
-                ])
-            })
-            .parse(input)
+                Ok(Success(
+                    core::primitive::i128::from_le_bytes([
+                        b0, b1, b2, b3, b4, b5, b6, b7, b8, s, s, s, s, s, s, s,
+                    ]),
+                    input,
+                ))
+            } else {
+                let rem = input.clone();
+                input.advance_by(bytes.len());
+                Err(Failure(Error::need_more_input(input), rem))
+            }
+        } else {
+            u8.array()
+                .map(|[b0, b1, b2, b3, b4, b5, b6, b7, b8]| {
+                    let s = if b8 < 0x80 { 0 } else { 0xff };
+                    core::primitive::i128::from_le_bytes([
+                        b0, b1, b2, b3, b4, b5, b6, b7, b8, s, s, s, s, s, s, s,
+                    ])
+                })
+                .parse(input)
+        }
     }
 
     /// Parser that reads 10 bytes and returns them as a little-endian 80-bit signed integer stored in an [`i128`](prim@i128).
     ///
     /// The value is sign-extended from 80 bits to 128 bits.
-    pub fn i80<I: ByteInput>(input: I) -> PResult<core::primitive::i128, I> {
-        u8.array()
-            .map(|[b0, b1, b2, b3, b4, b5, b6, b7, b8, b9]| {
+    pub fn i80<I: ByteInput>(mut input: I) -> PResult<core::primitive::i128, I> {
+        if let Some(bytes) = input.try_as_byte_slice() {
+            if let Some(&[b0, b1, b2, b3, b4, b5, b6, b7, b8, b9]) = bytes.first_chunk() {
+                input.advance_by(10);
                 let s = if b9 < 0x80 { 0 } else { 0xff };
-                core::primitive::i128::from_le_bytes([
-                    b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, s, s, s, s, s, s,
-                ])
-            })
-            .parse(input)
+                Ok(Success(
+                    core::primitive::i128::from_le_bytes([
+                        b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, s, s, s, s, s, s,
+                    ]),
+                    input,
+                ))
+            } else {
+                let rem = input.clone();
+                input.advance_by(bytes.len());
+                Err(Failure(Error::need_more_input(input), rem))
+            }
+        } else {
+            u8.array()
+                .map(|[b0, b1, b2, b3, b4, b5, b6, b7, b8, b9]| {
+                    let s = if b9 < 0x80 { 0 } else { 0xff };
+                    core::primitive::i128::from_le_bytes([
+                        b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, s, s, s, s, s, s,
+                    ])
+                })
+                .parse(input)
+        }
     }
 
     /// Parser that reads 11 bytes and returns them as a little-endian 88-bit signed integer stored in an [`i128`](prim@i128).
     ///
     /// The value is sign-extended from 88 bits to 128 bits.
-    pub fn i88<I: ByteInput>(input: I) -> PResult<core::primitive::i128, I> {
-        u8.array()
-            .map(|[b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10]| {
+    pub fn i88<I: ByteInput>(mut input: I) -> PResult<core::primitive::i128, I> {
+        if let Some(bytes) = input.try_as_byte_slice() {
+            if let Some(&[b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10]) = bytes.first_chunk() {
+                input.advance_by(11);
                 let s = if b10 < 0x80 { 0 } else { 0xff };
-                core::primitive::i128::from_le_bytes([
-                    b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, s, s, s, s, s,
-                ])
-            })
-            .parse(input)
+                Ok(Success(
+                    core::primitive::i128::from_le_bytes([
+                        b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, s, s, s, s, s,
+                    ]),
+                    input,
+                ))
+            } else {
+                let rem = input.clone();
+                input.advance_by(bytes.len());
+                Err(Failure(Error::need_more_input(input), rem))
+            }
+        } else {
+            u8.array()
+                .map(|[b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10]| {
+                    let s = if b10 < 0x80 { 0 } else { 0xff };
+                    core::primitive::i128::from_le_bytes([
+                        b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, s, s, s, s, s,
+                    ])
+                })
+                .parse(input)
+        }
     }
 
     /// Parser that reads 12 bytes and returns them as a little-endian 96-bit signed integer stored in an [`i128`](prim@i128).
     ///
     /// The value is sign-extended from 96 bits to 128 bits.
-    pub fn i96<I: ByteInput>(input: I) -> PResult<core::primitive::i128, I> {
-        u8.array()
-            .map(|[b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11]| {
+    pub fn i96<I: ByteInput>(mut input: I) -> PResult<core::primitive::i128, I> {
+        if let Some(bytes) = input.try_as_byte_slice() {
+            if let Some(&[b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11]) = bytes.first_chunk() {
+                input.advance_by(12);
                 let s = if b11 < 0x80 { 0 } else { 0xff };
-                core::primitive::i128::from_le_bytes([
-                    b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, s, s, s, s,
-                ])
-            })
-            .parse(input)
+                Ok(Success(
+                    core::primitive::i128::from_le_bytes([
+                        b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, s, s, s, s,
+                    ]),
+                    input,
+                ))
+            } else {
+                let rem = input.clone();
+                input.advance_by(bytes.len());
+                Err(Failure(Error::need_more_input(input), rem))
+            }
+        } else {
+            u8.array()
+                .map(|[b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11]| {
+                    let s = if b11 < 0x80 { 0 } else { 0xff };
+                    core::primitive::i128::from_le_bytes([
+                        b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, s, s, s, s,
+                    ])
+                })
+                .parse(input)
+        }
     }
 
     /// Parser that reads 13 bytes and returns them as a little-endian 104-bit signed integer stored in an [`i128`](prim@i128).
     ///
     /// The value is sign-extended from 104 bits to 128 bits.
-    pub fn i104<I: ByteInput>(input: I) -> PResult<core::primitive::i128, I> {
-        u8.array()
-            .map(|[b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12]| {
+    pub fn i104<I: ByteInput>(mut input: I) -> PResult<core::primitive::i128, I> {
+        if let Some(bytes) = input.try_as_byte_slice() {
+            if let Some(&[b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12]) =
+                bytes.first_chunk()
+            {
+                input.advance_by(13);
                 let s = if b12 < 0x80 { 0 } else { 0xff };
-                core::primitive::i128::from_le_bytes([
-                    b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, s, s, s,
-                ])
-            })
-            .parse(input)
+                Ok(Success(
+                    core::primitive::i128::from_le_bytes([
+                        b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, s, s, s,
+                    ]),
+                    input,
+                ))
+            } else {
+                let rem = input.clone();
+                input.advance_by(bytes.len());
+                Err(Failure(Error::need_more_input(input), rem))
+            }
+        } else {
+            u8.array()
+                .map(|[b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12]| {
+                    let s = if b12 < 0x80 { 0 } else { 0xff };
+                    core::primitive::i128::from_le_bytes([
+                        b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, s, s, s,
+                    ])
+                })
+                .parse(input)
+        }
     }
 
     /// Parser that reads 14 bytes and returns them as a little-endian 112-bit signed integer stored in an [`i128`](prim@i128).
     ///
     /// The value is sign-extended from 112 bits to 128 bits.
-    pub fn i112<I: ByteInput>(input: I) -> PResult<core::primitive::i128, I> {
-        u8.array()
-            .map(
-                |[b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13]| {
-                    let s = if b13 < 0x80 { 0 } else { 0xff };
+    pub fn i112<I: ByteInput>(mut input: I) -> PResult<core::primitive::i128, I> {
+        if let Some(bytes) = input.try_as_byte_slice() {
+            if let Some(&[b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13]) =
+                bytes.first_chunk()
+            {
+                input.advance_by(14);
+                let s = if b13 < 0x80 { 0 } else { 0xff };
+                Ok(Success(
                     core::primitive::i128::from_le_bytes([
                         b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13, s, s,
-                    ])
-                },
-            )
-            .parse(input)
+                    ]),
+                    input,
+                ))
+            } else {
+                let rem = input.clone();
+                input.advance_by(bytes.len());
+                Err(Failure(Error::need_more_input(input), rem))
+            }
+        } else {
+            u8.array()
+                .map(
+                    |[b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13]| {
+                        let s = if b13 < 0x80 { 0 } else { 0xff };
+                        core::primitive::i128::from_le_bytes([
+                            b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13, s, s,
+                        ])
+                    },
+                )
+                .parse(input)
+        }
     }
 
     /// Parser that reads 15 bytes and returns them as a little-endian 120-bit signed integer stored in an [`i128`](prim@i128).
     ///
     /// The value is sign-extended from 120 bits to 128 bits.
-    pub fn i120<I: ByteInput>(input: I) -> PResult<core::primitive::i128, I> {
-        u8.array()
-            .map(
-                |[
+    pub fn i120<I: ByteInput>(mut input: I) -> PResult<core::primitive::i128, I> {
+        if let Some(bytes) = input.try_as_byte_slice() {
+            if let Some(
+                &[
                     b0,
                     b1,
                     b2,
@@ -1474,14 +2509,50 @@ pub mod le {
                     b12,
                     b13,
                     b14,
-                ]| {
-                    let s = if b14 < 0x80 { 0 } else { 0xff };
+                ],
+            ) = bytes.first_chunk()
+            {
+                input.advance_by(15);
+                let s = if b14 < 0x80 { 0 } else { 0xff };
+                Ok(Success(
                     core::primitive::i128::from_le_bytes([
                         b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13, b14, s,
-                    ])
-                },
-            )
-            .parse(input)
+                    ]),
+                    input,
+                ))
+            } else {
+                let rem = input.clone();
+                input.advance_by(bytes.len());
+                Err(Failure(Error::need_more_input(input), rem))
+            }
+        } else {
+            u8.array()
+                .map(
+                    |[
+                        b0,
+                        b1,
+                        b2,
+                        b3,
+                        b4,
+                        b5,
+                        b6,
+                        b7,
+                        b8,
+                        b9,
+                        b10,
+                        b11,
+                        b12,
+                        b13,
+                        b14,
+                    ]| {
+                        let s = if b14 < 0x80 { 0 } else { 0xff };
+                        core::primitive::i128::from_le_bytes([
+                            b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13, b14, s,
+                        ])
+                    },
+                )
+                .parse(input)
+        }
     }
 
     /// Parser that reads 16 bytes and returns them as a little-endian [`i128`](prim@i128).
@@ -1493,10 +2564,47 @@ pub mod le {
     ///
     /// assert_eq!(i128.parse(b"\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff".as_slice()), Ok(Success(-1i128, b"".as_slice())));
     /// ```
-    pub fn i128<I: ByteInput>(input: I) -> PResult<core::primitive::i128, I> {
-        u8.array()
-            .map(core::primitive::i128::from_le_bytes)
-            .parse(input)
+    pub fn i128<I: ByteInput>(mut input: I) -> PResult<core::primitive::i128, I> {
+        if let Some(bytes) = input.try_as_byte_slice() {
+            if let Some(&chunk) = bytes.first_chunk() {
+                input.advance_by(16);
+                Ok(Success(core::primitive::i128::from_le_bytes(chunk), input))
+            } else {
+                let rem = input.clone();
+                input.advance_by(bytes.len());
+                Err(Failure(Error::need_more_input(input), rem))
+            }
+        } else {
+            u8.array()
+                .map(core::primitive::i128::from_le_bytes)
+                .parse(input)
+        }
+    }
+
+    /// Parser that reads 2 bytes and returns them as a little-endian [`f16`](half::f16).
+    ///
+    /// # Example
+    /// ```
+    /// use parsly::prelude::*;
+    /// use parsly::bytes::{PResult, le::f16};
+    ///
+    /// assert_eq!(f16.parse(b"\x00\x3c".as_slice()), Ok(Success(half::f16::from_bits(0x3c00), b"".as_slice())));
+    /// ```
+    pub fn f16<I: ByteInput>(input: I) -> PResult<half::f16, I> {
+        u16.map(half::f16::from_bits).parse(input)
+    }
+
+    /// Parser that reads 2 bytes and returns them as a little-endian [`bf16`](half::bf16).
+    ///
+    /// # Example
+    /// ```
+    /// use parsly::prelude::*;
+    /// use parsly::bytes::{PResult, le::bf16};
+    ///
+    /// assert_eq!(bf16.parse(b"\x80\x3f".as_slice()), Ok(Success(half::bf16::from_bits(0x3f80), b"".as_slice())));
+    /// ```
+    pub fn bf16<I: ByteInput>(input: I) -> PResult<half::bf16, I> {
+        u16.map(half::bf16::from_bits).parse(input)
     }
 
     /// Parser that reads 4 bytes and returns them as a little-endian IEEE 754 single-precision [`f32`](prim@f32).
@@ -1509,9 +2617,7 @@ pub mod le {
     /// assert_eq!(f32.parse(b"\x00\x00\x80\x3f".as_slice()), Ok(Success(1.0f32, b"".as_slice())));
     /// ```
     pub fn f32<I: ByteInput>(input: I) -> PResult<core::primitive::f32, I> {
-        u8.array()
-            .map(core::primitive::f32::from_le_bytes)
-            .parse(input)
+        u32.map(f32::from_bits).parse(input)
     }
 
     /// Parser that reads 8 bytes and returns them as a little-endian IEEE 754 double-precision [`f64`](prim@f64).
@@ -1524,9 +2630,7 @@ pub mod le {
     /// assert_eq!(f64.parse(b"\x00\x00\x00\x00\x00\x00\xf0\x3f".as_slice()), Ok(Success(1.0f64, b"".as_slice())));
     /// ```
     pub fn f64<I: ByteInput>(input: I) -> PResult<core::primitive::f64, I> {
-        u8.array()
-            .map(core::primitive::f64::from_le_bytes)
-            .parse(input)
+        u64.map(f64::from_bits).parse(input)
     }
 }
 

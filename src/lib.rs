@@ -339,6 +339,8 @@ extern crate alloc;
 mod input;
 mod span;
 
+mod slice_ops;
+
 pub mod basic;
 
 #[cfg(feature = "ascii")]

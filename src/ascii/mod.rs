@@ -115,6 +115,23 @@ pub trait AsciiSymbol {
     fn parse_char_lossy<I>(input: I) -> PResult<AsciiChar, I>
     where
         I: Input<Symbol = Self>;
+
+    /// Returns the remaining input as a byte slice, if the input is contiguous.
+    ///
+    /// Returns [`None`] for input types not backed by a contiguous byte slice.
+    ///
+    /// Implementors must ensure that each byte in the returned slice corresponds
+    /// to exactly one symbol returned by [`Input::next`]. A common mistake is to
+    /// convert a [`str`] to bytes for an input whose symbol type is [`char`]: a
+    /// multi-byte [`char`] occupies more than one byte but yields only one symbol,
+    /// which would cause parsers to advance by the wrong count.
+    fn try_as_byte_slice<I>(input: &I) -> Option<&[u8]>
+    where
+        I: Input<Symbol = Self>,
+    {
+        let _ = input;
+        None
+    }
 }
 
 /// An [`Input`] stream that can be parsed as ASCII characters.
@@ -128,6 +145,19 @@ pub trait AsciiInput: Input {
 
     /// Extracts one [`AsciiChar`] from the input stream, replacing non-ASCII with [`AsciiChar::SUB`].
     fn parse_char_lossy(self) -> PResult<AsciiChar, Self>;
+
+    /// Returns the remaining input as a byte slice, if the input is contiguous.
+    ///
+    /// Returns [`None`] for input types not backed by a contiguous byte slice.
+    ///
+    /// Implementors must ensure that each byte in the returned slice corresponds
+    /// to exactly one symbol returned by [`Input::next`]. A common mistake is to
+    /// convert a [`str`] to bytes for an input whose symbol type is [`char`]: a
+    /// multi-byte [`char`] occupies more than one byte but yields only one symbol,
+    /// which would cause parsers to advance by the wrong count.
+    fn try_as_byte_slice(&self) -> Option<&[u8]> {
+        None
+    }
 }
 
 /// A predicate over [`AsciiChar`] values, used to classify characters.
@@ -208,6 +238,10 @@ where
     fn parse_char_lossy(self) -> PResult<AsciiChar, Self> {
         <I::Symbol as AsciiSymbol>::parse_char_lossy(self)
     }
+
+    fn try_as_byte_slice(&self) -> Option<&[u8]> {
+        <Self::Symbol as AsciiSymbol>::try_as_byte_slice(self)
+    }
 }
 
 impl AsciiSymbol for AsciiChar {
@@ -225,6 +259,13 @@ impl AsciiSymbol for AsciiChar {
     {
         use crate::basic::pop;
         pop(input)
+    }
+
+    fn try_as_byte_slice<I>(input: &I) -> Option<&[u8]>
+    where
+        I: Input<Symbol = Self>,
+    {
+        unsafe { core::mem::transmute(input.try_as_slice()) }
     }
 }
 
@@ -258,6 +299,13 @@ impl AsciiSymbol for i8 {
     {
         ascii_char_lossy(input)
     }
+
+    fn try_as_byte_slice<I>(input: &I) -> Option<&[u8]>
+    where
+        I: Input<Symbol = Self>,
+    {
+        unsafe { core::mem::transmute(input.try_as_slice()) }
+    }
 }
 
 impl AsciiSymbol for u8 {
@@ -273,6 +321,13 @@ impl AsciiSymbol for u8 {
         I: Input<Symbol = u8>,
     {
         ascii_char_lossy(input)
+    }
+
+    fn try_as_byte_slice<I>(input: &I) -> Option<&[u8]>
+    where
+        I: Input<Symbol = Self>,
+    {
+        input.try_as_slice()
     }
 }
 
