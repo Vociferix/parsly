@@ -12,15 +12,19 @@ cargo-args = ["-Zunstable-options", "-Zrustdoc-scrape-examples"]
 arrayvec = { version = "0.7.6", default-features = false }
 ascii = { version = "1.1", default-features = false, optional = true }
 c0nst = "0.2.1"
+crossbeam-utils = { version = "0.8.21", default-features = false, optional = true }
+half = { version = "2.7.1", default-features = false, optional = true }
 icu_properties = { version = "2.0", optional = true }
+memchr = { version = "2.8.0", default-features = false, optional = true }
 parsly-macros = { path = "macros" }
+utf8-decode = { version = "2.0.0", default-features = false, optional = true }
 
 [features]
 default = ["alloc", "ascii", "bytes", "unicode"]
 alloc = ["ascii?/alloc"]
-ascii = ["dep:ascii"]
-bytes = []
-unicode = ["dep:icu_properties"]
+ascii = ["dep:ascii", "dep:crossbeam-utils", "dep:memchr"]
+bytes = ["dep:crossbeam-utils", "dep:memchr", "dep:utf8-decode", "dep:half"]
+unicode = ["dep:icu_properties", "dep:crossbeam-utils", "dep:memchr", "dep:utf8-decode"]
 nightly = ["c0nst/nightly"]
 
 [[example]]

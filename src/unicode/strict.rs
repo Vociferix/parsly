@@ -152,25 +152,63 @@ where
         N: IntoInput<Input = I>,
     {
         let input = input.into_input();
-        let expected = self.0.as_ref().chars();
         let mut rem = input.clone();
 
-        for ex in expected {
-            let tmp = rem.clone();
-            match rem.parse_char() {
-                Ok(Success(ch, new_rem)) => {
-                    if ch != ex {
-                        return Err(Failure(Error::invalid_input(tmp), input));
-                    }
-                    rem = new_rem;
+        if let Some(s) = input.try_as_str() {
+            let expected = self.0.as_ref();
+            let pos = crate::slice_ops::mismatch_u8(s.as_bytes(), expected.as_bytes());
+            if pos == expected.len() {
+                let len = self.0.as_ref().chars().count();
+                rem.advance_by(len);
+                Ok(Success(Span::new(input, rem.clone()), rem))
+            } else if pos == s.len() {
+                let len = s.chars().count();
+                rem.advance_by(len);
+                Err(Failure(Error::need_more_input(rem), input))
+            } else {
+                let mut len = 0usize;
+                let end = s.len() - pos;
+                let mut chars = s.chars();
+                while chars.as_str().len() > end {
+                    let _ = chars.next();
+                    len += 1;
                 }
-                Err(Failure(err, _)) => {
-                    return Err(Failure(err, input));
+                rem.advance_by(len);
+                Err(Failure(Error::invalid_input(rem), input))
+            }
+        } else if let Some(utf8) = input.try_as_utf8_slice() {
+            let expected = self.0.as_ref().as_bytes();
+            let pos = crate::slice_ops::mismatch_u8(utf8, expected);
+            rem.advance_by(pos);
+            if pos != expected.len() {
+                if pos == utf8.len() {
+                    Err(Failure(Error::need_more_input(rem), input))
+                } else {
+                    Err(Failure(Error::invalid_input(rem), input))
+                }
+            } else {
+                Ok(Success(Span::new(input, rem.clone()), rem))
+            }
+        } else {
+            let expected = self.0.as_ref().chars();
+
+            for ex in expected {
+                let tmp = rem.clone();
+                match rem.parse_char() {
+                    Ok(Success(ch, new_rem)) => {
+                        if ch != ex {
+                            return Err(Failure(Error::invalid_input(tmp), input));
+                        }
+                        rem = new_rem;
+                    }
+                    Err(Failure(err, _)) => {
+                        return Err(Failure(err, input));
+                    }
                 }
             }
-        }
 
-        Ok(Success(Span::new(input, rem.clone()), rem))
+            Ok(Success(Span::new(input, rem.clone()), rem))
+        }
     }
 }
 

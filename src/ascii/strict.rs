@@ -88,10 +88,34 @@ where
         N: IntoInput<Input = I>,
     {
         let input = input.into_input();
-        let expected = self.0.as_ref().chars();
         let mut rem = input.clone();
+        let expected = self.0.as_ref().as_bytes();
 
-        for ex in expected {
+        if let Some(s) = input.try_as_str() {
+            let pos = crate::slice_ops::mismatch_u8(s.as_bytes(), expected);
+            rem.advance_by(pos);
+            return if pos == expected.len() {
+                Ok(Success(Span::new(input, rem.clone()), rem))
+            } else if pos == s.len() {
+                Err(Failure(Error::need_more_input(rem), input))
+            } else {
+                Err(Failure(Error::invalid_input(rem), input))
+            };
+        }
+
+        if let Some(bytes) = input.try_as_byte_slice() {
+            let pos = crate::slice_ops::mismatch_u8(bytes, expected);
+            rem.advance_by(pos);
+            return if pos == expected.len() {
+                Ok(Success(Span::new(input, rem.clone()), rem))
+            } else if pos == bytes.len() {
+                Err(Failure(Error::need_more_input(rem), input))
+            } else {
+                Err(Failure(Error::invalid_input(rem), input))
+            };
+        }
+
+        for ex in self.0.as_ref().chars() {
             let tmp = rem.clone();
             match rem.parse_char() {
                 Ok(Success(ch, new_rem)) => {

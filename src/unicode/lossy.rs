@@ -162,8 +162,46 @@ where
         N: IntoInput<Input = I>,
     {
         let input = input.into_input();
-        let expected = self.0.as_ref().chars();
         let mut rem = input.clone();
+
+        if let Some(s) = input.try_as_str() {
+            let expected = self.0.as_ref();
+            let pos = crate::slice_ops::mismatch_u8(s.as_bytes(), expected.as_bytes());
+            if pos == expected.len() {
+                let len = self.0.as_ref().chars().count();
+                rem.advance_by(len);
+                return Ok(Success(Span::new(input, rem.clone()), rem));
+            } else if pos == s.len() {
+                let len = s.chars().count();
+                rem.advance_by(len);
+                return Err(Failure(Error::need_more_input(rem), input));
+            } else {
+                let mut len = 0usize;
+                let end = s.len() - pos;
+                let mut chars = s.chars();
+                while chars.as_str().len() > end {
+                    let _ = chars.next();
+                    len += 1;
+                }
+                rem.advance_by(len);
+                return Err(Failure(Error::invalid_input(rem), input));
+            }
+        }
+
+        if let Some(utf8) = input.try_as_utf8_slice() {
+            let expected = self.0.as_ref().as_bytes();
+
+            let pos = crate::slice_ops::mismatch_u8(utf8, expected);
+            if pos == expected.len() {
+                rem.advance_by(pos);
+                return Ok(Success(Span::new(input, rem.clone()), rem));
+            } else if pos == utf8.len() {
+                rem.advance_by(pos);
+                return Err(Failure(Error::need_more_input(rem), input));
+            }
+        }
+
+        let expected = self.0.as_ref().chars();
 
         for ex in expected {
             let tmp = rem.clone();

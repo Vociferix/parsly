@@ -136,6 +136,54 @@ pub trait UnicodeSymbol {
         let Success(ch, rem) = Self::parse_char_lossy(input)?;
         Ok(Success(ch.encode_utf16(buf), rem))
     }
+
+    /// Returns the remaining input as a UTF-8 byte slice, if the input is contiguous.
+    ///
+    /// Returns [`None`] for input types not backed by a contiguous UTF-8 byte slice.
+    ///
+    /// Implementors must ensure that each [`char`] decoded from the returned slice
+    /// corresponds to exactly one symbol returned by [`Input::next`]. Parsers that
+    /// use this slice will convert byte positions to character positions before
+    /// calling [`Input::advance_by`].
+    fn try_as_utf8_slice<I>(input: &I) -> Option<&[u8]>
+    where
+        I: Input<Symbol = Self>,
+    {
+        let _ = input;
+        None
+    }
+
+    /// Returns the remaining input as a UTF-16 code unit slice, if the input is contiguous.
+    ///
+    /// Returns [`None`] for input types not backed by a contiguous UTF-16 slice.
+    ///
+    /// Implementors must ensure that each [`char`] decoded from the returned slice
+    /// corresponds to exactly one symbol returned by [`Input::next`]. Parsers that
+    /// use this slice will convert code-unit positions to character positions before
+    /// calling [`Input::advance_by`].
+    fn try_as_utf16_slice<I>(input: &I) -> Option<&[u16]>
+    where
+        I: Input<Symbol = Self>,
+    {
+        let _ = input;
+        None
+    }
+
+    /// Returns the remaining input as a UTF-32 code point slice, if the input is contiguous.
+    ///
+    /// Returns [`None`] for input types not backed by a contiguous UTF-32 slice.
+    ///
+    /// Implementors must ensure that each element of the returned slice corresponds
+    /// to exactly one symbol returned by [`Input::next`]. Elements are not required
+    /// to be valid Unicode code points; the strict and lossy parsers handle invalid
+    /// values accordingly.
+    fn try_as_utf32_slice<I>(input: &I) -> Option<&[u32]>
+    where
+        I: Input<Symbol = Self>,
+    {
+        let _ = input;
+        None
+    }
 }
 
 /// An [`Input`] stream that can be parsed as Unicode characters.
@@ -181,6 +229,42 @@ pub trait UnicodeInput: Input {
     fn parse_utf16_lossy(self, buf: &mut [u16]) -> PResult<&[u16], Self> {
         let Success(ch, rem) = self.parse_char_lossy()?;
         Ok(Success(ch.encode_utf16(buf), rem))
+    }
+
+    /// Returns the remaining input as a UTF-8 byte slice, if the input is contiguous.
+    ///
+    /// Returns [`None`] for input types not backed by a contiguous UTF-8 byte slice.
+    ///
+    /// Implementors must ensure that each [`char`] decoded from the returned slice
+    /// corresponds to exactly one symbol returned by [`Input::next`]. Parsers that
+    /// use this slice will convert byte positions to character positions before
+    /// calling [`Input::advance_by`].
+    fn try_as_utf8_slice(&self) -> Option<&[u8]> {
+        None
+    }
+
+    /// Returns the remaining input as a UTF-16 code unit slice, if the input is contiguous.
+    ///
+    /// Returns [`None`] for input types not backed by a contiguous UTF-16 slice.
+    ///
+    /// Implementors must ensure that each [`char`] decoded from the returned slice
+    /// corresponds to exactly one symbol returned by [`Input::next`]. Parsers that
+    /// use this slice will convert code-unit positions to character positions before
+    /// calling [`Input::advance_by`].
+    fn try_as_utf16_slice(&self) -> Option<&[u16]> {
+        None
+    }
+
+    /// Returns the remaining input as a UTF-32 code point slice, if the input is contiguous.
+    ///
+    /// Returns [`None`] for input types not backed by a contiguous UTF-32 slice.
+    ///
+    /// Implementors must ensure that each element of the returned slice corresponds
+    /// to exactly one symbol returned by [`Input::next`]. Elements are not required
+    /// to be valid Unicode code points; the strict and lossy parsers handle invalid
+    /// values accordingly.
+    fn try_as_utf32_slice(&self) -> Option<&[u32]> {
+        None
     }
 }
 
@@ -239,6 +323,18 @@ where
     fn parse_utf16_lossy(self, buf: &mut [u16]) -> PResult<&[u16], Self> {
         <I::Symbol as UnicodeSymbol>::parse_utf16_lossy(self, buf)
     }
+
+    fn try_as_utf8_slice(&self) -> Option<&[u8]> {
+        <Self::Symbol as UnicodeSymbol>::try_as_utf8_slice(self)
+    }
+
+    fn try_as_utf16_slice(&self) -> Option<&[u16]> {
+        <Self::Symbol as UnicodeSymbol>::try_as_utf16_slice(self)
+    }
+
+    fn try_as_utf32_slice(&self) -> Option<&[u32]> {
+        <Self::Symbol as UnicodeSymbol>::try_as_utf32_slice(self)
+    }
 }
 
 impl UnicodeSymbol for core::primitive::char {
@@ -257,6 +353,13 @@ impl UnicodeSymbol for core::primitive::char {
         use crate::basic::pop;
         pop(input)
     }
+
+    fn try_as_utf32_slice<I>(input: &I) -> Option<&[u32]>
+    where
+        I: Input<Symbol = Self>,
+    {
+        unsafe { core::mem::transmute(input.try_as_slice()) }
+    }
 }
 
 impl UnicodeSymbol for u32 {
@@ -273,6 +376,13 @@ impl UnicodeSymbol for u32 {
     {
         utf32_char_lossy(input)
     }
+
+    fn try_as_utf32_slice<I>(input: &I) -> Option<&[u32]>
+    where
+        I: Input<Symbol = Self>,
+    {
+        input.try_as_slice()
+    }
 }
 
 impl UnicodeSymbol for i32 {
@@ -288,6 +398,13 @@ impl UnicodeSymbol for i32 {
         I: Input<Symbol = i32>,
     {
         utf32_char_lossy(input)
+    }
+
+    fn try_as_utf32_slice<I>(input: &I) -> Option<&[u32]>
+    where
+        I: Input<Symbol = Self>,
+    {
+        unsafe { core::mem::transmute(input.try_as_slice()) }
     }
 }
 
@@ -319,6 +436,13 @@ impl UnicodeSymbol for u16 {
     {
         utf16_lossy(input, buf)
     }
+
+    fn try_as_utf16_slice<I>(input: &I) -> Option<&[u16]>
+    where
+        I: Input<Symbol = Self>,
+    {
+        input.try_as_slice()
+    }
 }
 
 impl UnicodeSymbol for i16 {
@@ -348,6 +472,13 @@ impl UnicodeSymbol for i16 {
         I: Input<Symbol = i16>,
     {
         utf16_lossy(input, buf)
+    }
+
+    fn try_as_utf16_slice<I>(input: &I) -> Option<&[u16]>
+    where
+        I: Input<Symbol = Self>,
+    {
+        unsafe { core::mem::transmute(input.try_as_slice()) }
     }
 }
 
@@ -379,6 +510,13 @@ impl UnicodeSymbol for u8 {
     {
         utf8_lossy(input, buf)
     }
+
+    fn try_as_utf8_slice<I>(input: &I) -> Option<&[u8]>
+    where
+        I: Input<Symbol = Self>,
+    {
+        input.try_as_slice()
+    }
 }
 
 impl UnicodeSymbol for i8 {
@@ -408,6 +546,13 @@ impl UnicodeSymbol for i8 {
         I: Input<Symbol = i8>,
     {
         utf8_lossy(input, buf)
+    }
+
+    fn try_as_utf8_slice<I>(input: &I) -> Option<&[u8]>
+    where
+        I: Input<Symbol = Self>,
+    {
+        unsafe { core::mem::transmute(input.try_as_slice()) }
     }
 }
 
@@ -453,6 +598,13 @@ impl UnicodeSymbol for crate::ascii::AsciiChar {
         I: Input<Symbol = crate::ascii::AsciiChar>,
     {
         Self::parse_utf8(input, buf)
+    }
+
+    fn try_as_utf8_slice<I>(input: &I) -> Option<&[u8]>
+    where
+        I: Input<Symbol = Self>,
+    {
+        unsafe { core::mem::transmute(input.try_as_slice()) }
     }
 }
 

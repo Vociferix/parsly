@@ -106,6 +106,29 @@ pub trait Input: Clone {
 
         Map(self, map_fn, core::marker::PhantomData)
     }
+
+    /// Returns the remaining input as a contiguous slice of symbols, if available.
+    ///
+    /// Returns [`None`] for input types not backed by a contiguous slice.
+    /// Implementors should override this to enable fast-path bulk operations.
+    ///
+    /// The returned slice must represent the remaining input symbols in order,
+    /// with each element corresponding to exactly one call to [`Input::next`].
+    fn try_as_slice(&self) -> Option<&[Self::Symbol]> {
+        None
+    }
+
+    /// Returns the remaining input as a `&str`, if the input is backed by a string slice.
+    ///
+    /// Returns [`None`] for input types not backed by a `&str`.
+    /// Implementors should override this to enable fast-path string operations.
+    ///
+    /// Implementors must ensure that each [`char`] in the returned string corresponds
+    /// to exactly one symbol returned by [`Input::next`]. Failing to uphold this
+    /// will cause incorrect parses.
+    fn try_as_str(&self) -> Option<&str> {
+        None
+    }
 }
 
 /// Trait for types that can be directly converted into an [`Input`] type.
@@ -159,6 +182,10 @@ impl<T: Copy> Input for &[T] {
     fn is_empty(&self) -> bool {
         <[T]>::is_empty(self)
     }
+
+    fn try_as_slice(&self) -> Option<&[T]> {
+        Some(*self)
+    }
 }
 
 impl Input for &str {
@@ -177,6 +204,10 @@ impl Input for &str {
 
     fn is_empty(&self) -> bool {
         str::is_empty(self)
+    }
+
+    fn try_as_str(&self) -> Option<&str> {
+        Some(*self)
     }
 }
 
@@ -197,6 +228,14 @@ impl Input for &crate::ascii::AsciiStr {
 
     fn is_empty(&self) -> bool {
         ascii::AsciiStr::is_empty(self)
+    }
+
+    fn try_as_slice(&self) -> Option<&[crate::ascii::AsciiChar]> {
+        Some(self.as_slice())
+    }
+
+    fn try_as_str(&self) -> Option<&str> {
+        Some(self.as_str())
     }
 }
 
